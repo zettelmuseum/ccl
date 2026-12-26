@@ -42,6 +42,7 @@ jobs:
           # Reject context fuzz: every hunk must match the checked-out upstream exactly.
           patch --dry-run --verbose --fuzz=0 -p1 < "$GITHUB_WORKSPACE/patches/ccl-static-no-dynamic.patch"
           patch --batch --forward --fuzz=0 -p1 < "$GITHUB_WORKSPACE/patches/ccl-static-no-dynamic.patch"
+          cp "$GITHUB_WORKSPACE/patches/ccl-staticlib.c" lisp-kernel/linuxarm64/staticlib.c
 
           python3 - <<'PY'
           from pathlib import Path
@@ -63,7 +64,46 @@ jobs:
 
           if source.count(old) != 1:
               raise SystemExit("Expected one exact %walk-shared-libraries definition")
-          path.write_text(source.replace(old, new, 1))
+          source = source.replace(old, new, 1)
+          if source.count("(defvar *statically-linked* nil)") != 1:
+              raise SystemExit("Expected one *statically-linked* definition")
+          source = source.replace("(defvar *statically-linked* nil)",
+                                  "(defvar *statically-linked* t)", 1)
+          path.write_text(source)
+
+          # Generate a static dlsym table from CCL's EEP registry immediately
+          # after Lisp recompilation/xloading and before the kernel link.
+          compile_path = Path("lib/compile-ccl.lisp")
+          compile_source = compile_path.read_text()
+          old_compile = """             (with-global-optimization-settings ()
+               (compile-ccl (not (null force)))
+               (if force (xload-level-0 :force) (xload-level-0)))
+             (when kernel"""
+          new_compile = """             (with-global-optimization-settings ()
+               (compile-ccl (not (null force)))
+               (if force (xload-level-0 :force) (xload-level-0)))
+             (when kernel
+               (generate-external-functions
+                "lisp-kernel/linuxarm64/external-functions.h"))
+             (when kernel"""
+          if compile_source.count(old_compile) != 1:
+              raise SystemExit("Expected one exact rebuild-ccl compile/xload block")
+          compile_path.write_text(compile_source.replace(old_compile, new_compile, 1))
+
+          # The ARM64 static kernel supplies dlsym/dlopen from staticlib.c.
+          makefile = Path("lisp-kernel/linuxarm64/Makefile")
+          make_source = makefile.read_text()
+          old_objects = "image.o thread_manager.o lisp-debug.o memory.o unix-calls.o"
+          new_objects = old_objects + " staticlib.o"
+          if make_source.count(old_objects) != 1:
+              raise SystemExit("Expected one exact ARM64 kernel object list")
+          make_source = make_source.replace(old_objects, new_objects, 1)
+          if make_source.count("threads.h arm64-exceptions.h $(PLATFORM_H)") != 1:
+              raise SystemExit("Expected one exact ARM64 kernel header list")
+          make_source = make_source.replace(
+              "threads.h arm64-exceptions.h $(PLATFORM_H)",
+              "threads.h arm64-exceptions.h $(PLATFORM_H) external-functions.h", 1)
+          makefile.write_text(make_source)
           PY
 
           git diff --check
@@ -161,18 +201,7 @@ jobs:
         run: |
           set -eux
           cat > "$RUNNER_TEMP/static-probe.c" <<'C'
-          #define _GNU_SOURCE
-          #include <dlfcn.h>
-          #include <stdio.h>
-
-          int main(void) {
-            Dl_info info;
-            int direct = dladdr((void *)&main, &info);
-            void *via_dlsym = dlsym(RTLD_DEFAULT, "dladdr");
-            fprintf(stderr, "static musl dlsym: dladdr=%p; direct dladdr=%d\\n",
-                    via_dlsym, direct);
-            return via_dlsym ? 0 : 17;
-          }
+          int main(void) { return 0; }
           C
           "$RUNNER_TEMP/aarch64-linux-musl/bin/aarch64-linux-musl-gcc" \
             "$RUNNER_TEMP/static-probe.c" -o "$RUNNER_TEMP/static-probe"
