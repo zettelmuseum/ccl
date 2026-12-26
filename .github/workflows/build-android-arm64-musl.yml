@@ -71,7 +71,7 @@ jobs:
           set -eux
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            binutils build-essential curl m4 musl-tools
+            binutils build-essential curl gdb m4 musl-tools
           command -v musl-gcc
           musl-gcc -print-file-name=libc.a
 
@@ -127,11 +127,37 @@ jobs:
             exit 1
           fi
 
-      - name: First full rebuild from the official bootstrap
+      - name: Build the new kernel without hiding its reload failure
         run: |
           set -euxo pipefail
           cd ccl
-          ./arm64cl --batch --quiet -n -e '(rebuild-ccl :full t)' </dev/null
+          # :FULL forces :RELOAD even if :RELOAD NIL is supplied. Spell out
+          # the equivalent operations so that GDB can inspect the new kernel.
+          ./arm64cl --batch --quiet -n -e '(rebuild-ccl :clean t :kernel t :reload nil :verbose t)' </dev/null
+          test -s arm64-boot
+          file arm64cl
+          readelf -h arm64cl | grep -Eq 'Type:.*DYN'
+
+      - name: Diagnose the new kernel while loading the bootstrap image
+        run: |
+          set -euxo pipefail
+          cd ccl
+          printf '(save-application "arm64cl.image")\n' > "$RUNNER_TEMP/reload.in"
+          set +e
+          gdb --batch \
+            -ex 'set pagination off' \
+            -ex "run < $RUNNER_TEMP/reload.in" \
+            -ex 'thread apply all bt full' \
+            --args ./arm64cl --image-name arm64-boot --no-init --batch \
+            2>&1 | tee "$RUNNER_TEMP/ccl-reload-gdb.log"
+          gdb_status=${PIPESTATUS[0]}
+          set -e
+          if grep -q 'Program received signal SIGSEGV' "$RUNNER_TEMP/ccl-reload-gdb.log"; then
+            echo "New static CCL kernel segfaulted while loading arm64-boot" >&2
+            exit 1
+          fi
+          test "$gdb_status" -eq 0
+          test -s arm64cl.image
 
       - name: Self-hosting rebuild with the new static CCL
         run: |
