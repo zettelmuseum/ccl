@@ -247,11 +247,17 @@ jobs:
                                       :direction :output
                                       :if-exists :supersede
                                       :if-does-not-exist :create)
-                (dolist (name names)
-                  (format stream "~&extern void * ~a();" name))
+                (loop for name in names
+                      for index from 0
+                      do (format stream
+                                 "~&extern void ccl_static_eep_~d(void) __asm__(~s);"
+                                 index name))
                 (format stream "~&external_function external_functions[] = {")
-                (dolist (name names)
-                  (format stream "~&~t{~s,~a}," name name))
+                (loop for name in names
+                      for index from 0
+                      do (format stream
+                                 "~&~t{~s,(void *(*)())ccl_static_eep_~d},"
+                                 name index))
                 (format stream "~&~t{0,0}~&};"))
               (format t "Generated static lookup table for ~d CCL EEPs.~%" (length names))
               (length names)))
