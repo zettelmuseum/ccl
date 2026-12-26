@@ -36,6 +36,7 @@ jobs:
           set -eux
           command -v patch
           cd ccl
+          # Reject context fuzz: every hunk must match the checked-out upstream exactly.
           patch --dry-run --verbose --fuzz=0 -p1 < "$GITHUB_WORKSPACE/patches/ccl-static-no-dynamic.patch"
           patch --batch --forward --fuzz=0 -p1 < "$GITHUB_WORKSPACE/patches/ccl-static-no-dynamic.patch"
           git diff --check
