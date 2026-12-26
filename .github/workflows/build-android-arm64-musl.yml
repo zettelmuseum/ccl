@@ -148,43 +148,32 @@ jobs:
               raise SystemExit("Expected one exact ARM64 static-area relocation function")
           image.write_text(image_source.replace(old_weakvll, new_weakvll, 1))
 
-          # realpath(3) can transiently return EAGAIN during heavy FASL
-          # compilation/loading. Retry only that transient error, at most
-          # five times; preserve normal ENOENT and all other error behavior.
-          linux_files = Path("level-1/linux-files.lisp")
-          linux_source = linux_files.read_text()
-          old_realpath_block = """      (let* ((result (ff-call
-                      (%kernel-import target::kernel-import-lisp-realpath)
-                      :address name
-                      :address resultbuf
-                      :address)))
-        (declare (dynamic-extent result))
-        (if (%null-ptr-p result)
-          (let ((errno (%get-errno)))
-            (unless (= errno (- #$ENOENT))
-              (signal-file-error errno namestring)))
-          (get-foreign-namestring result))))"""
-          new_realpath_block = """      (do* ((attempt 0 (1+ attempt)))
-           ((> attempt 4)
-            (signal-file-error (- #$EAGAIN) namestring))
-        (let* ((result (ff-call
-                        (%kernel-import target::kernel-import-lisp-realpath)
-                        :address name
-                        :address resultbuf
-                        :address)))
-          (declare (dynamic-extent result))
-          (if (%null-ptr-p result)
-            (let ((errno (%get-errno)))
-              (cond ((= errno (- #$ENOENT))
-                     (return nil))
-                    ((= errno (- #$EAGAIN))
-                     nil)
-                    (t (signal-file-error errno namestring))))
-            (return (get-foreign-namestring result)))))"""
-          if linux_source.count(old_realpath_block) != 1:
-              raise SystemExit("Expected one exact %realpath implementation")
-          linux_source = linux_source.replace(old_realpath_block, new_realpath_block, 1)
-          linux_files.write_text(linux_source)
+          # glibc/musl realpath may return EAGAIN during concurrent FASL
+          # creation. Retry in the C wrapper, preserving errno on final failure.
+          unix_calls = Path("lisp-kernel/unix-calls.c")
+          unix_source = unix_calls.read_text()
+          old_realpath = """char *
+          lisp_realpath(const char *file_name, char *resolved_name)
+          {
+            return realpath(file_name, resolved_name);
+          }"""
+          new_realpath = """char *
+          lisp_realpath(const char *file_name, char *resolved_name)
+          {
+            int attempt;
+            char *result;
+
+            for (attempt = 0; attempt < 5; attempt++) {
+              result = realpath(file_name, resolved_name);
+              if ((result != NULL) || (errno != EAGAIN)) {
+                return result;
+              }
+            }
+            return NULL;
+          }"""
+          if unix_source.count(old_realpath) != 1:
+              raise SystemExit("Expected one exact lisp_realpath wrapper")
+          unix_calls.write_text(unix_source.replace(old_realpath, new_realpath, 1))
 
           # Android apps cannot write to /data/local/tmp.  Use the caller's
           # writable TMPDIR (Termux sets this to its private usr/tmp directory)
