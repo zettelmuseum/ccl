@@ -23,7 +23,7 @@ diff --git a/lisp-kernel/pmcl-kernel.c b/lisp-kernel/pmcl-kernel.c
  #endif
 +#endif
  }
-@@ -2721,8 +2726,11 @@
+@@ -2719,10 +2724,13 @@
    Elf_Dyn_thing *dp;
  
    if (cached_r_debug == NULL) {
