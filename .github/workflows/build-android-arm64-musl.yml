@@ -116,6 +116,32 @@ jobs:
           if kernel_source.count(old_static) != 1:
               raise SystemExit("Expected one ARM64 static-space fallback block")
           kernel.write_text(kernel_source.replace(old_static, new_static, 1))
+
+          # Emit a compact, bounded diagnostic for unexpected unmapped
+          # addresses. This is especially useful on Android, where strace
+          # only shows the repeated SIGSEGV delivery, not the Lisp PC.
+          exceptions = Path("lisp-kernel/arm64/arm64-exceptions.c")
+          exception_source = exceptions.read_text()
+          anchor = """  if (addr && (addr == tcr->safe_ref_address)) {  /* ppc:942-947 */"""
+          diagnostic = """  /* Android/Linux ARM64 diagnostic: report the first few unmapped
+     faults with the interrupted Lisp PC/SP and execution valence. */
+  if (info && info->si_signo == SIGSEGV &&
+      info->si_code == SEGV_MAPERR) {
+    static volatile sig_atomic_t maperr_diagnostics = 0;
+    if (maperr_diagnostics < 8) {
+      maperr_diagnostics++;
+      fprintf(dbgout,
+              "CCL_MAPERR_DIAG addr=%p pc=%p sp=%p valence=%d tcr=%p\\n",
+              (void *)addr, (void *)xpPC(xp), (void *)xpSP(xp),
+              old_valence, (void *)tcr);
+      fflush(dbgout);
+    }
+  }
+
+"""
+          if exception_source.count(anchor) != 1:
+              raise SystemExit("Expected one ARM64 protection-handler diagnostic insertion point")
+          exceptions.write_text(exception_source.replace(anchor, diagnostic + anchor, 1))
           PY
 
           git diff --check
