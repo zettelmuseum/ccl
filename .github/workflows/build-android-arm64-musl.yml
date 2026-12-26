@@ -232,16 +232,18 @@ jobs:
           # The bootstrap kernel is still dynamically linked and can load the
           # new boot image. Generate the EEP table from that image, where the
           # current L0 definitions and complete external-entry registry exist.
-          cp arm64-boot arm64cl.image
           test -s level-0/l0-cfm-support.la64fsl
-          ./arm64cl --batch --quiet -n \
-            -e '(progn
-                  (load "level-0/l0-cfm-support.la64fsl")
-                  (unless (fboundp (quote generate-external-functions))
-                    (error "L0 FASL did not define generate-external-functions"))
-                  (format t "Registered CCL EEPs: ~d~%" (hash-table-count (eeps)))
-                  (generate-external-functions "lisp-kernel/linuxarm64/external-functions.h"))' \
-            </dev/null
+          cat > "$RUNNER_TEMP/generate-eep-table.lisp" <<'LISP'
+          (load "level-0/l0-cfm-support.la64fsl")
+          (unless (fboundp 'generate-external-functions)
+            (error "L0 FASL did not define generate-external-functions"))
+          (format t "Registered CCL EEPs: ~d~%" (hash-table-count (eeps)))
+          (generate-external-functions "lisp-kernel/linuxarm64/external-functions.h")
+          LISP
+          # This is the same boot-image invocation used internally by
+          # REBUILD-CCL: load arm64-boot, then read the Lisp forms from stdin.
+          ./arm64cl --image-name arm64-boot --no-init --batch \
+            < "$RUNNER_TEMP/generate-eep-table.lisp"
           test -s lisp-kernel/linuxarm64/external-functions.h
           grep -q 'external_function external_functions' lisp-kernel/linuxarm64/external-functions.h
           make -C lisp-kernel/linuxarm64 clean
