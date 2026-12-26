@@ -4,7 +4,7 @@ Dieses Repository enthält die Build-Rezeptur; die unveränderten CCL-Quellen we
 
 ## Build
 
-Der Workflow `.github/workflows/build-android-arm64-musl.yml` läuft auf einem nativen `ubuntu-24.04-arm`-Runner. Er lädt das offizielle Linux/ARM64-Bootstrap-Abbild und baut den Kernel mit `musl-gcc`. Die Linkeroptionen erzwingen statisches, nicht-PIE-Linking und eine maximale ELF-LOAD-Seitenausrichtung von 16 KiB. Ein separates Probeprogramm prüft diese Toolchain-Eigenschaften vor dem CCL-Build.
+Der Workflow `.github/workflows/build-android-arm64-musl.yml` läuft auf einem nativen `ubuntu-24.04-arm`-Runner. Er lädt das offizielle Linux/ARM64-Bootstrap-Abbild und baut den Kernel mit `musl-gcc`. Die Linkeroptionen erzwingen statisches PIE-Linking gegen musl und eine maximale ELF-LOAD-Seitenausrichtung von 16 KiB. Damit bleibt die für den Linux-Port übliche positionsunabhängige Ausführungsform erhalten, aber ohne ELF-Interpreter oder dynamische Bibliotheksabhängigkeiten. Ein separates Probeprogramm prüft ELF-Typ, Architektur, Interpreterfreiheit, Abhängigkeiten und LOAD-Ausrichtung vor dem CCL-Build.
 
 ## Musl- und Static-Link-Anpassungen
 
