@@ -76,7 +76,7 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Cache APT packages
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/apt-archives/*.deb
           key: ${{ runner.os }}-${{ runner.arch }}-apt-ccl-musl-gdb-v1
@@ -96,7 +96,7 @@ jobs:
           musl-gcc -print-file-name=libc.a
 
       - name: Cache official Linux ARM64 bootstrap
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/linuxarm64-bootstrap.tar.gz
           key: ${{ runner.os }}-${{ runner.arch }}-ccl-bootstrap-${{ steps.bootstrap.outputs.tag }}
@@ -115,7 +115,7 @@ jobs:
           test -s ccl/arm64cl.image
 
       - name: Cache C compiler results
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/ccache
           key: ${{ runner.os }}-${{ runner.arch }}-ccl-ccache-${{ hashFiles('patches/**', '.github/workflows/build-android-arm64-musl.yml') }}
@@ -133,8 +133,8 @@ jobs:
 
           cat > "$toolbin/aarch64-linux-musl-gcc" <<'EOF'
           #!/bin/sh
-          # Match CCL's normal Linux PIE model, but link it fully statically.
-          exec ccache musl-gcc "$@" -DCCL_STATIC_LINK -fPIE -static-pie \
+          # Use a non-PIE static executable to bypass musl static-PIE startup relocation.
+          exec ccache musl-gcc "$@" -DCCL_STATIC_LINK -fno-pie -no-pie -static \
             -Wl,-z,max-page-size=16384
           EOF
           chmod +x "$toolbin/aarch64-linux-musl-gcc"
@@ -156,15 +156,16 @@ jobs:
           C
           "$RUNNER_TEMP/aarch64-linux-musl/bin/aarch64-linux-musl-gcc" \
             "$RUNNER_TEMP/static-probe.c" -o "$RUNNER_TEMP/static-probe"
-          file "$RUNNER_TEMP/static-probe" | grep -Eq '(statically linked|static-pie linked)'
-          readelf -h "$RUNNER_TEMP/static-probe" | grep -Eq 'Type:.*DYN'
+          file "$RUNNER_TEMP/static-probe" | grep -Eq 'statically linked'
+          readelf -h "$RUNNER_TEMP/static-probe" | grep -Eq 'Type:.*EXEC'
+          "$RUNNER_TEMP/static-probe"
           if readelf -lW "$RUNNER_TEMP/static-probe" | grep -q 'INTERP'; then
             echo "musl toolchain still produced an ELF interpreter" >&2
             exit 1
           fi
           readelf -h "$RUNNER_TEMP/static-probe" | grep -q 'AArch64'
           if readelf -d "$RUNNER_TEMP/static-probe" 2>/dev/null | grep -q 'NEEDED'; then
-            echo "static PIE probe has a dynamic dependency" >&2
+            echo "static probe has a dynamic dependency" >&2
             exit 1
           fi
 
@@ -177,7 +178,7 @@ jobs:
           ./arm64cl --batch --quiet -n -e '(rebuild-ccl :clean t :kernel t :reload nil :verbose t)' </dev/null
           test -s arm64-boot
           file arm64cl
-          readelf -h arm64cl | grep -Eq 'Type:.*DYN'
+          readelf -h arm64cl | grep -Eq 'Type:.*EXEC'
 
       - name: Diagnose the new kernel while loading the bootstrap image
         run: |
@@ -215,9 +216,9 @@ jobs:
           binary="ccl/arm64cl"
 
           file "$binary"
-          file "$binary" | grep -Eq '(statically linked|static-pie linked)'
+          file "$binary" | grep -Eq 'statically linked'
           readelf -h "$binary" | grep -q 'AArch64'
-          readelf -h "$binary" | grep -Eq 'Type:.*DYN'
+          readelf -h "$binary" | grep -Eq 'Type:.*EXEC'
 
           if readelf -lW "$binary" | grep -q 'INTERP'; then
             echo "Unexpected ELF interpreter: binary is not fully static" >&2
@@ -259,6 +260,27 @@ jobs:
       - name: Show compiler cache statistics
         if: always()
         run: ccache --show-stats || true
+
+      - name: Save APT package cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/apt-archives/*.deb
+          key: ${{ runner.os }}-${{ runner.arch }}-apt-ccl-musl-gdb-v1
+
+      - name: Save official Linux ARM64 bootstrap cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/linuxarm64-bootstrap.tar.gz
+          key: ${{ runner.os }}-${{ runner.arch }}-ccl-bootstrap-${{ steps.bootstrap.outputs.tag }}
+
+      - name: Save C compiler cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ${{ runner.os }}-${{ runner.arch }}-ccl-ccache-${{ hashFiles('patches/**', '.github/workflows/build-android-arm64-musl.yml') }}
 
       - name: Package CCL
         run: |
