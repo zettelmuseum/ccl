@@ -23,7 +23,7 @@ diff --git a/lisp-kernel/pmcl-kernel.c b/lisp-kernel/pmcl-kernel.c
  void *cached_r_debug = NULL;
 @@ -2719,10 +2724,13 @@
    Elf_Dyn_thing *dp;
-  
+ 
    if (cached_r_debug == NULL) {
 -    for (dp = get_executable_dynamic_entries(); (tag = dp->d_tag) != 0; dp++) {
 -      if (tag == DT_DEBUG) {
