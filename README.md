@@ -12,6 +12,10 @@ Der Upstream-Code wird direkt aus `Clozure/ccl` ausgecheckt. Die musl-Kompatibil
 
 Deshalb enthält dieses Repository `patches/ccl-static-no-dynamic.patch`. Nur beim statischen Build definiert der Compiler `CCL_STATIC_LINK`; in diesem Fall liefert die Kernelabfrage keinen Runtime-Linker-Eintrag. Die Lisp-Initialisierung behandelt eine fehlende Link-Map ebenfalls als gültigen Fall. Der Patch wird im Workflow auf den ausgecheckten Upstream-Quellbaum angewendet; der Upstream selbst wird nicht verändert.
 
+Ein vollständig statisches musl-Programm hat außerdem keine dynamische Runtime-Link-Map, über die Musls `dlsym(RTLD_DEFAULT, ...)` die eingebundenen C-Funktionen finden könnte. Ein direktes ARM64-Probeprogramm bestätigt, dass dieser Aufruf selbst mit `--export-dynamic` `NULL` liefert. Deshalb wird `dlsym` für den statischen Kernel durch `lisp-kernel/linuxarm64/staticlib.c` ersetzt. Der Workflow ergänzt den ARM64-Kernel-Build um dieses Objekt und lässt CCL unmittelbar nach dem Lisp-Rebuild aus seinem EEP-Register eine `external-functions.h`-Tabelle erzeugen. Der Ersatz-`dlsym` löst die benötigten Funktionsnamen in dieser Tabelle auf. Die Lisp-Variable `*statically-linked*` wird für diesen Build aktiviert, damit CCL keine Shared-Library-Zuordnung mittels `dladdr` erwartet.
+
+Das ist bewusst ein statischer Funktionsbestand: `dlopen` liefert keinen Handle zurück, und dynamische `.so`-Bibliotheken können von dieser Build-Variante nicht nachgeladen werden. Die von CCL benötigten, beim Build erfassten externen Funktionen müssen beim Linken als statische Symbole vorhanden sein.
+
 Der Build ist in getrennte Phasen aufgeteilt, damit ein Fehler beim Kaltstart des neu gebauten Kernels die eigentliche Kompilierdiagnose nicht verdeckt:
 
 1. Das offizielle ARM64-Bootstrap-CCL kompiliert die Lisp-Systemmodule und baut mit `(rebuild-ccl :clean t :kernel t :reload nil)` den ersten Kernel sowie das Boot-Image.
