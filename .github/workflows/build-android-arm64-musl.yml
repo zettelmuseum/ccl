@@ -148,8 +148,9 @@ jobs:
           binary="ccl/arm64cl"
 
           file "$binary"
-          file "$binary" | grep -q 'statically linked'
+          file "$binary" | grep -Eq '(statically linked|static-pie linked)'
           readelf -h "$binary" | grep -q 'AArch64'
+          readelf -h "$binary" | grep -Eq 'Type:.*DYN'
 
           if readelf -lW "$binary" | grep -q 'INTERP'; then
             echo "Unexpected ELF interpreter: binary is not fully static" >&2
