@@ -39,6 +39,30 @@ jobs:
           # Reject context fuzz: every hunk must match the checked-out upstream exactly.
           patch --dry-run --verbose --fuzz=0 -p1 < "$GITHUB_WORKSPACE/patches/ccl-static-no-dynamic.patch"
           patch --batch --forward --fuzz=0 -p1 < "$GITHUB_WORKSPACE/patches/ccl-static-no-dynamic.patch"
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("level-0/l0-cfm-support.lisp")
+          source = path.read_text()
+          old = """(defun %walk-shared-libraries (f)
+            (let* ((loaded (%link-map-address)))
+              (do* ((map (pref loaded :link_map.l_next) (pref map :link_map.l_next)))
+                   ((%null-ptr-p map))
+                (funcall f map))))"""
+          new = """(defun %walk-shared-libraries (f)
+            (let* ((loaded (%link-map-address)))
+              ;; Static executables may have no runtime-linker map at all.
+              (unless (or (null loaded) (%null-ptr-p loaded))
+                (do* ((map (pref loaded :link_map.l_next) (pref map :link_map.l_next)))
+                     ((%null-ptr-p map))
+                  (funcall f map)))))"""
+
+          if source.count(old) != 1:
+              raise SystemExit("Expected one exact %walk-shared-libraries definition")
+          path.write_text(source.replace(old, new, 1))
+          PY
+
           git diff --check
           git diff --stat
 
