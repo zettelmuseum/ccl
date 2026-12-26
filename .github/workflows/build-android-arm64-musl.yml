@@ -39,6 +39,7 @@ jobs:
           patch --dry-run --verbose --fuzz=0 -p1 < "$GITHUB_WORKSPACE/patches/ccl-static-no-dynamic.patch"
           patch --batch --forward --fuzz=0 -p1 < "$GITHUB_WORKSPACE/patches/ccl-static-no-dynamic.patch"
           git diff --check
+          git diff --stat
 
       - name: Install build tools
         run: |
