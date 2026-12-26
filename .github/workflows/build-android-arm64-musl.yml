@@ -188,13 +188,17 @@ jobs:
           # when get-descriptor-for needs an unlinked temporary file.
           linux_files = Path("level-1/linux-files.lisp")
           linux_source = linux_files.read_text()
-          old_tmp = '#+android-target "/data/local/tmp/lisp-tempXXXXXX"'
-          new_tmp = """#+android-target
-                                  (concatenate 'string
-                                    (string-right-trim "/" (or (getenv "TMPDIR") "/tmp"))
-                                    "/lisp-tempXXXXXX")"""
+          # The bootstrap image is compiled on Linux, so #+android-target
+          # is discarded before the resulting image ever runs on Termux.
+          # Use TMPDIR unconditionally and resolve it at runtime instead.
+          old_tmp = """(with-cstrs ((template #-android-target "/tmp/lisp-tempXXXXXX"
+                                   #+android-target "/data/local/tmp/lisp-tempXXXXXX"))"""
+          new_tmp = """(with-cstrs ((template
+                                    (concatenate 'string
+                                      (string-right-trim "/" (or (getenv "TMPDIR") "/tmp"))
+                                      "/lisp-tempXXXXXX")))"""
           if linux_source.count(old_tmp) != 1:
-              raise SystemExit("Expected one Android temporary-file template")
+              raise SystemExit("Expected one exact get-descriptor-for temp-file template")
           linux_source = linux_source.replace(old_tmp, new_tmp, 1)
           linux_files.write_text(linux_source)
 
