@@ -78,7 +78,7 @@ jobs:
       - name: Cache APT packages
         uses: actions/cache@v4
         with:
-          path: /var/cache/apt/archives/*.deb
+          path: ${{ runner.temp }}/apt-archives/*.deb
           key: ${{ runner.os }}-${{ runner.arch }}-apt-ccl-musl-gdb-v1
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-apt-ccl-musl-
@@ -86,9 +86,10 @@ jobs:
       - name: Install build tools
         run: |
           set -eux
-          sudo mkdir -p /var/cache/apt/archives
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          sudo mkdir -p "$RUNNER_TEMP/apt-archives"
+          sudo chown "$USER:$USER" "$RUNNER_TEMP/apt-archives"
+          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/apt-archives" update
+          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/apt-archives" install -y --no-install-recommends \
             binutils build-essential ccache curl gdb jq m4 musl-tools
           command -v musl-gcc
           command -v ccache
@@ -108,7 +109,10 @@ jobs:
               "https://github.com/Clozure/ccl/releases/download/${{ steps.bootstrap.outputs.tag }}/linuxarm64.tar.gz" \
               --output "$RUNNER_TEMP/linuxarm64-bootstrap.tar.gz"
           fi
-          tar -tzf "$RUNNER_TEMP/linuxarm64-bootstrap.tar.gz" | grep -E '(^|/)arm64cl(\.image)?
+          tar -tzf "$RUNNER_TEMP/linuxarm64-bootstrap.tar.gz" | grep -E '(^|/)arm64cl(\.image)?$'
+          tar -xzf "$RUNNER_TEMP/linuxarm64-bootstrap.tar.gz" -C ccl
+          test -x ccl/arm64cl
+          test -s ccl/arm64cl.image
 
       - name: Cache C compiler results
         uses: actions/cache@v4
