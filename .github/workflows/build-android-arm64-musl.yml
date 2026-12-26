@@ -34,8 +34,9 @@ jobs:
       - name: Apply static-musl runtime compatibility patch
         run: |
           set -eux
-          git -C ccl apply --check "$GITHUB_WORKSPACE/patches/ccl-static-no-dynamic.patch"
-          git -C ccl apply "$GITHUB_WORKSPACE/patches/ccl-static-no-dynamic.patch"
+          sed -n '300,304p' ccl/level-0/l0-cfm-support.lisp
+          git -C ccl apply --verbose --check "$GITHUB_WORKSPACE/patches/ccl-static-no-dynamic.patch"
+          git -C ccl apply --verbose "$GITHUB_WORKSPACE/patches/ccl-static-no-dynamic.patch"
           git -C ccl diff --check
 
       - name: Install build tools
@@ -68,7 +69,7 @@ jobs:
           #!/bin/sh
           # Put these flags last so distribution defaults cannot turn the
           # link back into PIE or dynamic linking.
-          exec musl-gcc "$@" -DCCL_STATIC_LINK -static -no-pie \
+          exec musl-gcc "$@" -DCCL_STATIC_LINK -fno-pie -static -no-pie \
             -Wl,-z,max-page-size=16384
           EOF
           chmod +x "$toolbin/aarch64-linux-musl-gcc"
