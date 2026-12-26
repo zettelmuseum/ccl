@@ -143,7 +143,7 @@ jobs:
           cat > "$toolbin/aarch64-linux-musl-gcc" <<'EOF'
           #!/bin/sh
           # Use a non-PIE static executable to bypass musl static-PIE startup relocation.
-          exec ccache musl-gcc "$@" -DCCL_STATIC_LINK -fno-pie -no-pie -static \
+          exec ccache musl-gcc "$@" -DCCL_STATIC_LINK -fno-pie -no-pie -static -Wl,--export-dynamic \
             -Wl,-z,max-page-size=16384
           EOF
           chmod +x "$toolbin/aarch64-linux-musl-gcc"
@@ -161,7 +161,18 @@ jobs:
         run: |
           set -eux
           cat > "$RUNNER_TEMP/static-probe.c" <<'C'
-          int main(void) { return 0; }
+          #define _GNU_SOURCE
+          #include <dlfcn.h>
+          #include <stdio.h>
+
+          int main(void) {
+            Dl_info info;
+            int direct = dladdr((void *)&main, &info);
+            void *via_dlsym = dlsym(RTLD_DEFAULT, "dladdr");
+            fprintf(stderr, "static musl dlsym: dladdr=%p; direct dladdr=%d\\n",
+                    via_dlsym, direct);
+            return via_dlsym ? 0 : 17;
+          }
           C
           "$RUNNER_TEMP/aarch64-linux-musl/bin/aarch64-linux-musl-gcc" \
             "$RUNNER_TEMP/static-probe.c" -o "$RUNNER_TEMP/static-probe"
