@@ -1,7 +1,24 @@
+diff --git a/level-0/l0-cfm-support.lisp b/level-0/l0-cfm-support.lisp
+index 7fff136..5c12505 100644
+--- a/level-0/l0-cfm-support.lisp
++++ b/level-0/l0-cfm-support.lisp
+@@ -1,6 +1,8 @@
+ 
+ (defun %walk-shared-libraries (f)
+   (let* ((loaded (%link-map-address)))
+-    (do* ((map (pref loaded :link_map.l_next) (pref map :link_map.l_next)))
+-         ((%null-ptr-p map))
+-      (funcall f map))))
++    ;; Static executables may have no runtime-linker map at all.
++    (unless (or (null loaded) (%null-ptr-p loaded))
++      (do* ((map (pref loaded :link_map.l_next) (pref map :link_map.l_next)))
++           ((%null-ptr-p map))
++        (funcall f map)))))
 diff --git a/lisp-kernel/pmcl-kernel.c b/lisp-kernel/pmcl-kernel.c
+index 036329d..7c47641 100644
 --- a/lisp-kernel/pmcl-kernel.c
 +++ b/lisp-kernel/pmcl-kernel.c
-@@ -2694,3 +2694,7 @@
+@@ -1,6 +1,10 @@
  Elf_Dyn_thing *
  get_executable_dynamic_entries()
  {
@@ -12,7 +29,7 @@ diff --git a/lisp-kernel/pmcl-kernel.c b/lisp-kernel/pmcl-kernel.c
  #ifndef CCLSHARED
    extern Elf_Dyn_thing _DYNAMIC[];
    return _DYNAMIC;
-@@ -2707,7 +2711,8 @@
+@@ -14,6 +18,7 @@ get_executable_dynamic_entries()
  #error need implementation for get_executable_dynamic_entries from dso
  #endif
  #endif
@@ -20,8 +37,7 @@ diff --git a/lisp-kernel/pmcl-kernel.c b/lisp-kernel/pmcl-kernel.c
  }
  
  
- void *cached_r_debug = NULL;
-@@ -2719,10 +2724,13 @@
+@@ -26,10 +31,13 @@ get_r_debug()
    Elf_Dyn_thing *dp;
  
    if (cached_r_debug == NULL) {
@@ -39,18 +55,3 @@ diff --git a/lisp-kernel/pmcl-kernel.c b/lisp-kernel/pmcl-kernel.c
        }
      }
    }
-diff --git a/level-0/l0-cfm-support.lisp b/level-0/l0-cfm-support.lisp
---- a/level-0/l0-cfm-support.lisp
-+++ b/level-0/l0-cfm-support.lisp
-@@ -299,6 +299,8 @@
- 
- (defun %walk-shared-libraries (f)
-   (let* ((loaded (%link-map-address)))
--    (do* ((map (pref loaded :link_map.l_next) (pref map :link_map.l_next)))
--         ((%null-ptr-p map))
--      (funcall f map))))
-+    ;; Static executables may have no runtime-linker map at all.
-+    (unless (or (null loaded) (%null-ptr-p loaded))
-+      (do* ((map (pref loaded :link_map.l_next) (pref map :link_map.l_next)))
-+           ((%null-ptr-p map))
-+        (funcall f map)))))
