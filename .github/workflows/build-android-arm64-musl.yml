@@ -195,7 +195,8 @@ jobs:
                                     "/lisp-tempXXXXXX")"""
           if linux_source.count(old_tmp) != 1:
               raise SystemExit("Expected one Android temporary-file template")
-          linux_files.write_text(linux_source.replace(old_tmp, new_tmp, 1))
+          linux_source = linux_source.replace(old_tmp, new_tmp, 1)
+          linux_files.write_text(linux_source)
 
           # realpath can report EAGAIN while a FASL is being atomically
           # replaced. For this transient case, retain the original pathname:
