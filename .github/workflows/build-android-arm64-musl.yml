@@ -242,6 +242,13 @@ jobs:
                        (eeps))
               (unless names
                 (error "No external entry points were registered in this CCL image"))
+              ;; These allocator-debugging APIs are glibc-only. Upstream
+              ;; CCL documents that mtrace/muntrace are unavailable on musl.
+              (setf names
+                    (remove-if (lambda (name)
+                                 (member name '("mallinfo" "mtrace" "muntrace")
+                                         :test #'string=))
+                               names))
               (setf names (sort names #'string<))
               (with-open-file (stream path
                                       :direction :output
@@ -269,6 +276,10 @@ jobs:
             < "$RUNNER_TEMP/generate-eep-table.lisp"
           test -s lisp-kernel/linuxarm64/external-functions.h
           grep -q 'external_function external_functions' lisp-kernel/linuxarm64/external-functions.h
+          if grep -Eq 'mallinfo|mtrace|muntrace' lisp-kernel/linuxarm64/external-functions.h; then
+            echo "glibc-only malloc tracing symbols leaked into the musl table" >&2
+            exit 1
+          fi
           make -C lisp-kernel/linuxarm64 clean
           make -C lisp-kernel/linuxarm64 -j "$(nproc)"
           test -s arm64-boot
