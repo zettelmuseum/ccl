@@ -4,12 +4,6 @@
 
 (in-package "CCL")
 
-(defvar *eeps* nil)
-
-(defun eeps ()
-  (or *eeps*
-      (setq *eeps* (make-hash-table :test #'equal))))
-
 (defun generate-external-functions (path)
   (let ((names nil))
     (maphash (lambda (name entry)
