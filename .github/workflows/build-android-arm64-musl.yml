@@ -117,58 +117,36 @@ jobs:
               raise SystemExit("Expected one ARM64 static-space fallback block")
           kernel.write_text(kernel_source.replace(old_static, new_static, 1))
 
-          # Emit a compact, bounded diagnostic for unexpected unmapped
-          # addresses. This is especially useful on Android, where strace
-          # only shows the repeated SIGSEGV delivery, not the Lisp PC.
-          exceptions = Path("lisp-kernel/arm64/arm64-exceptions.c")
-          exception_source = exceptions.read_text()
-          anchor = """  if (addr && (addr == tcr->safe_ref_address)) {  /* ppc:942-947 */"""
-          diagnostic = """  /* Android/Linux ARM64 diagnostic: report the first few unmapped
-               faults with the interrupted Lisp PC/SP and execution valence. */
-          if (info && info->si_signo == SIGSEGV &&
-              info->si_code == SEGV_MAPERR) {
-            static volatile sig_atomic_t maperr_diagnostics = 0;
-            if (maperr_diagnostics < 8) {
-              maperr_diagnostics++;
-              fprintf(dbgout,
-                      "CCL_MAPERR_DIAG addr=%p pc=%p sp=%p valence=%d tcr=%p\\n",
-                      (void *)addr, (void *)xpPC(xp), (void *)xpSP(xp),
-                      old_valence, (void *)tcr);
-              fflush(dbgout);
-            }
-          }
+          # WEAKVLL is stored as an untagged pointer (untag(weakv)).
+          # The word-wise relocator below intentionally handles tagged Lisp
+          # references, so this one global must be rebased explicitly.
+          image = Path("lisp-kernel/image.c")
+          image_source = image.read_text()
+          old_weakvll = """  LispObj *p = (LispObj *)(a->low), *limit = (LispObj *)(a->active), w;
+            LispObj low = (LispObj)image_base - bias,
+              high = ptr_to_lispobj(active_dynamic_area->active) - bias;
 
-          """
-          if exception_source.count(anchor) != 1:
-              raise SystemExit("Expected one ARM64 protection-handler diagnostic insertion point")
-          exceptions.write_text(exception_source.replace(anchor, diagnostic + anchor, 1))
-          gc = Path("lisp-kernel/gc-common.c")
-          gc_source = gc.read_text()
-          gc_anchor = """      LispObj *base = ptr_from_lispobj(this);
-                LispObj next = base[1];"""
-          gc_diagnostic = """      LispObj *base = ptr_from_lispobj(this);
-                {
-                  static unsigned weakvll_diag_count = 0;
-                  if (weakvll_diag_count < 8) {
-                    area *weak_area = area_containing((BytePtr)base);
-                    weakvll_diag_count++;
-                    fprintf(dbgout,
-                            "CCL_WEAKVLL_DIAG this=%p base=%p area=%p all_areas=%p active_dynamic_area=%p\\n",
-                            (void *)this, (void *)base, (void *)weak_area,
-                            (void *)all_areas, (void *)active_dynamic_area);
-                    if (weak_area) {
-                      fprintf(dbgout,
-                              "CCL_WEAKVLL_AREA low=%p active=%p high=%p code=%lu\\n",
-                              (void *)weak_area->low, (void *)weak_area->active,
-                              (void *)weak_area->high, (unsigned long)weak_area->code);
-                    }
-                    fflush(dbgout);
-                  }
-                }
-                LispObj next = base[1];"""
-          if gc_source.count(gc_anchor) != 1:
-              raise SystemExit("Expected one weak-vector list dereference in gc-common.c")
-          gc.write_text(gc_source.replace(gc_anchor, gc_diagnostic, 1))
+            while (p < limit) {"""
+          new_weakvll = """  LispObj *p = (LispObj *)(a->low), *limit = (LispObj *)(a->active), w;
+            LispObj low = (LispObj)image_base - bias,
+              high = ptr_to_lispobj(active_dynamic_area->active) - bias;
+
+            /* WEAKVLL is an untagged heap pointer; it is not covered by
+               RELOCATABLE_FULLTAG_MASK.  Rebase it before scanning tagged
+               Lisp references in the raw globals page. */
+            {
+              LispObj weakvll = lisp_global(WEAKVLL);
+              if (bias && (weakvll >= low) && (weakvll < high)) {
+                lisp_global(WEAKVLL) = weakvll + bias;
+              } else if (MAYBE_REBASE_STATIC(weakvll)) {
+                lisp_global(WEAKVLL) = weakvll + static_space_bias;
+              }
+            }
+
+            while (p < limit) {"""
+          if image_source.count(old_weakvll) != 1:
+              raise SystemExit("Expected one exact ARM64 static-area relocation function")
+          image.write_text(image_source.replace(old_weakvll, new_weakvll, 1))
 
           PY
 
