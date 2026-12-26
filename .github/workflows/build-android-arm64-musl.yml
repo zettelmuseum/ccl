@@ -90,12 +90,14 @@ jobs:
           # after Lisp recompilation/xloading and before the kernel link.
           compile_path = Path("lib/compile-ccl.lisp")
           compile_source = compile_path.read_text()
-          old_compile = """(when kernel
-               (when (or clean force)"""
-          new_compile = """(when kernel
-               (generate-external-functions
-                "lisp-kernel/linuxarm64/external-functions.h")
-               (when (or clean force)"""
+          indent = " " * 15
+          old_compile = "(when kernel\\n" + indent + "(when (or clean force)"
+          new_compile = (
+              "(when kernel\\n" + indent +
+              "(generate-external-functions\\n" + " " * 16 +
+              '"lisp-kernel/linuxarm64/external-functions.h")\\n' +
+              indent + "(when (or clean force)"
+          )
           if compile_source.count(old_compile) != 1:
               raise SystemExit("Expected one exact rebuild-ccl kernel block")
           compile_path.write_text(compile_source.replace(old_compile, new_compile, 1))
