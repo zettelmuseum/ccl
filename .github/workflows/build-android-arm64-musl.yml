@@ -195,7 +195,7 @@ jobs:
             -ex 'handle SIGILL nostop noprint pass' \
             -ex "run < $RUNNER_TEMP/reload.in" \
             -ex 'thread apply all bt full' \
-            --args ./arm64cl --no-sigtrap --image-name arm64-boot --no-init --batch \
+            --args ./arm64cl --image-name "$PWD/arm64-boot" --no-init --batch --no-sigtrap \
             2>&1 | tee "$RUNNER_TEMP/ccl-reload-gdb.log"
           gdb_status=${PIPESTATUS[0]}
           set -e
@@ -231,7 +231,7 @@ jobs:
             -ex 'handle SIGILL nostop noprint pass' \
             -ex "run < $RUNNER_TEMP/selfhost-reload.in" \
             -ex 'thread apply all bt full' \
-            --args ./arm64cl --no-sigtrap --image-name arm64-boot --no-init --batch \
+            --args ./arm64cl --image-name "$PWD/arm64-boot" --no-init --batch --no-sigtrap \
             2>&1 | tee "$RUNNER_TEMP/ccl-selfhost-reload-gdb.log"
           gdb_status=${PIPESTATUS[0]}
           set -e
