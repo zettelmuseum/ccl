@@ -360,7 +360,8 @@ jobs:
       - name: Verify static Android-oriented ELF and compile Lisp
         run: |
           set -euxo pipefail
-          binary="ccl/arm64cl"
+          cd ccl
+          binary="arm64cl"
 
           file "$binary"
           file "$binary" | grep -Eq 'statically linked'
@@ -400,11 +401,11 @@ jobs:
                   (format t \"Static musl CCL compile/load smoke test: OK~%\"))" \
             </dev/null
 
-          printf 'Upstream commit: %s\n' "$(git -C ccl rev-parse HEAD)" > ccl/BUILD-INFO.txt
-          printf 'Target: Linux/Android arm64 (AArch64), musl, static\n' >> ccl/BUILD-INFO.txt
-          printf 'ELF type: ET_EXEC (non-PIE)\n' >> ccl/BUILD-INFO.txt
-          printf 'Final heap image: arm64cl.image (self-hosted)\n' >> ccl/BUILD-INFO.txt
-          printf 'ELF LOAD alignment: at least 16 KiB\n' >> ccl/BUILD-INFO.txt
+          printf 'Upstream commit: %s\n' "$(git rev-parse HEAD)" > BUILD-INFO.txt
+          printf 'Target: Linux/Android arm64 (AArch64), musl, static\n' >> BUILD-INFO.txt
+          printf 'ELF type: ET_EXEC (non-PIE)\n' >> BUILD-INFO.txt
+          printf 'Final heap image: arm64cl.image (self-hosted)\n' >> BUILD-INFO.txt
+          printf 'ELF LOAD alignment: at least 16 KiB\n' >> BUILD-INFO.txt
 
       - name: Show compiler cache statistics
         if: always()
