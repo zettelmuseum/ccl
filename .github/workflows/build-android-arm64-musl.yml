@@ -3,6 +3,9 @@ name: Build static Clozure CL for Android arm64 (musl)
 on:
   push:
     branches: [main]
+    paths:
+      - '.github/workflows/build-android-arm64-musl.yml'
+      - 'patches/**'
   workflow_dispatch:
 
 permissions:
@@ -201,14 +204,33 @@ jobs:
           test "$gdb_status" -eq 0
           test -s arm64cl.image
 
-      - name: Self-hosting rebuild with the new static CCL
+      - name: Self-hosted compilation and kernel build
         run: |
           set -euxo pipefail
           cd ccl
-          # This invocation is already running the musl-linked arm64cl
-          # produced by the previous step. It recompiles CCL and rebuilds
-          # its own kernel and heap image a second time.
-          ./arm64cl --batch --quiet -n -e '(rebuild-ccl :full t)' </dev/null
+          # The newly built static CCL now compiles the complete Lisp system
+          # and builds its own kernel. Reload is tested separately below so
+          # a cold-load failure cannot hide the compiler's diagnostic output.
+          ./arm64cl --batch --quiet -n             -e '(rebuild-ccl :clean t :kernel t :reload nil :verbose t)' </dev/null
+          test -s arm64-boot
+          file arm64cl
+          readelf -h arm64cl | grep -Eq 'Type:.*EXEC'
+
+      - name: Load the self-hosted boot image
+        run: |
+          set -euxo pipefail
+          cd ccl
+          printf '(save-application "arm64cl-selfhost.image")\n' > "$RUNNER_TEMP/selfhost-reload.in"
+          set +e
+          gdb --batch             -ex 'set pagination off'             -ex "run < $RUNNER_TEMP/selfhost-reload.in"             -ex 'thread apply all bt full'             --args ./arm64cl --image-name arm64-boot --no-init --batch             2>&1 | tee "$RUNNER_TEMP/ccl-selfhost-reload-gdb.log"
+          gdb_status=${PIPESTATUS[0]}
+          set -e
+          if grep -Eq 'Program received signal|FATAL \\(' "$RUNNER_TEMP/ccl-selfhost-reload-gdb.log"; then
+            echo "Self-hosted kernel failed while loading its boot image" >&2
+            exit 1
+          fi
+          test "$gdb_status" -eq 0
+          test -s arm64cl-selfhost.image
 
       - name: Verify static Android-oriented ELF and compile Lisp
         run: |
@@ -244,7 +266,7 @@ jobs:
             (* n 2))
           LISP
 
-          ./arm64cl --batch --quiet -n \
+          ./arm64cl --image-name arm64cl-selfhost.image --batch --quiet -n \
             -e "(progn
                   (compile-file \"$RUNNER_TEMP/ccl-self-check.lisp\"
                                 :output-file \"$RUNNER_TEMP/ccl-self-check.fasl\")
@@ -255,6 +277,7 @@ jobs:
 
           printf 'Upstream commit: %s\n' "$(git -C ccl rev-parse HEAD)" > ccl/BUILD-INFO.txt
           printf 'Target: Linux/Android arm64 (AArch64), musl, static\n' >> ccl/BUILD-INFO.txt
+          printf 'ELF type: ET_EXEC (non-PIE)\n' >> ccl/BUILD-INFO.txt
           printf 'ELF LOAD alignment: at least 16 KiB\n' >> ccl/BUILD-INFO.txt
 
       - name: Show compiler cache statistics
