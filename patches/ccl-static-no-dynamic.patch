@@ -12,7 +12,7 @@ diff --git a/lisp-kernel/pmcl-kernel.c b/lisp-kernel/pmcl-kernel.c
  #ifndef CCLSHARED
    extern Elf_Dyn_thing _DYNAMIC[];
    return _DYNAMIC;
-@@ -2707,6 +2711,7 @@
+@@ -2707,7 +2711,8 @@
  #error need implementation for get_executable_dynamic_entries from dso
  #endif
  #endif
