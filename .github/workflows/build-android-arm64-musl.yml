@@ -162,12 +162,20 @@ jobs:
           {
             int attempt;
             char *result;
+            struct timespec delay = { 0, 10000000 };
 
-            for (attempt = 0; attempt < 5; attempt++) {
+            for (attempt = 0; attempt < 100; attempt++) {
               result = realpath(file_name, resolved_name);
               if ((result != NULL) || (errno != EAGAIN)) {
                 return result;
               }
+              /* EAGAIN can persist while another CCL thread is updating
+                 FASL files. Back off instead of issuing five immediate calls. */
+              while (nanosleep(&delay, &delay) == -1 && errno == EINTR) {
+                /* Resume the remaining delay. */
+              }
+              delay.tv_sec = 0;
+              delay.tv_nsec = 10000000;
             }
             return NULL;
           }"""
