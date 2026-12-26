@@ -94,9 +94,8 @@ jobs:
 
           cat > "$toolbin/aarch64-linux-musl-gcc" <<'EOF'
           #!/bin/sh
-          # Put these flags last so distribution defaults cannot turn the
-          # link back into PIE or dynamic linking.
-          exec musl-gcc "$@" -DCCL_STATIC_LINK -fno-pie -static -no-pie \
+          # Match CCL's normal Linux PIE model, but link it fully statically.
+          exec musl-gcc "$@" -DCCL_STATIC_LINK -fPIE -static-pie \
             -Wl,-z,max-page-size=16384
           EOF
           chmod +x "$toolbin/aarch64-linux-musl-gcc"
@@ -117,11 +116,16 @@ jobs:
           "$RUNNER_TEMP/aarch64-linux-musl/bin/aarch64-linux-musl-gcc" \
             "$RUNNER_TEMP/static-probe.c" -o "$RUNNER_TEMP/static-probe"
           file "$RUNNER_TEMP/static-probe" | grep -q 'statically linked'
+          readelf -h "$RUNNER_TEMP/static-probe" | grep -Eq 'Type:.*DYN'
           if readelf -lW "$RUNNER_TEMP/static-probe" | grep -q 'INTERP'; then
             echo "musl toolchain still produced an ELF interpreter" >&2
             exit 1
           fi
           readelf -h "$RUNNER_TEMP/static-probe" | grep -q 'AArch64'
+          if readelf -d "$RUNNER_TEMP/static-probe" 2>/dev/null | grep -q 'NEEDED'; then
+            echo "static PIE probe has a dynamic dependency" >&2
+            exit 1
+          fi
 
       - name: First full rebuild from the official bootstrap
         run: |
