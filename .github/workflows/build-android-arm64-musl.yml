@@ -105,6 +105,17 @@ jobs:
               raise SystemExit("Expected one exact ARM64 kernel define list")
           make_source = make_source.replace(old_defines, new_defines, 1)
           makefile.write_text(make_source)
+
+          # Android/Linux ARM64 may not expose the canonical 4-TiB static
+          # address. Use the existing ARM64 static-space relocation path
+          # when that fixed mapping is unavailable.
+          kernel = Path("lisp-kernel/pmcl-kernel.c")
+          kernel_source = kernel.read_text()
+          old_static = "#if defined(DARWIN) && defined(ARM64)\n  /* Hardened VM policy"
+          new_static = "#if (defined(DARWIN) || defined(LINUX)) && defined(ARM64)\n  /* Hardened VM policy"
+          if kernel_source.count(old_static) != 1:
+              raise SystemExit("Expected one ARM64 static-space fallback block")
+          kernel.write_text(kernel_source.replace(old_static, new_static, 1))
           PY
 
           git diff --check
@@ -296,6 +307,7 @@ jobs:
           set +e
           gdb --batch \
             -ex 'set pagination off' \
+            -ex 'set environment CCL_FORCE_STATIC_RELOC 1' \
             -ex 'handle SIGILL nostop noprint pass' \
             -ex "run < $RUNNER_TEMP/reload.in" \
             -ex 'thread apply all bt full' \
@@ -342,6 +354,7 @@ jobs:
           set +e
           gdb --batch \
             -ex 'set pagination off' \
+            -ex 'set environment CCL_FORCE_STATIC_RELOC 1' \
             -ex 'handle SIGILL nostop noprint pass' \
             -ex "run < $RUNNER_TEMP/selfhost-reload.in" \
             -ex 'thread apply all bt full' \
