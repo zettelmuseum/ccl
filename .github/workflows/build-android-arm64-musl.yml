@@ -115,7 +115,7 @@ jobs:
           C
           "$RUNNER_TEMP/aarch64-linux-musl/bin/aarch64-linux-musl-gcc" \
             "$RUNNER_TEMP/static-probe.c" -o "$RUNNER_TEMP/static-probe"
-          file "$RUNNER_TEMP/static-probe" | grep -q 'statically linked'
+          file "$RUNNER_TEMP/static-probe" | grep -Eq '(statically linked|static-pie linked)'
           readelf -h "$RUNNER_TEMP/static-probe" | grep -Eq 'Type:.*DYN'
           if readelf -lW "$RUNNER_TEMP/static-probe" | grep -q 'INTERP'; then
             echo "musl toolchain still produced an ELF interpreter" >&2
