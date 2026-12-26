@@ -1,7 +1,7 @@
 diff --git a/lisp-kernel/pmcl-kernel.c b/lisp-kernel/pmcl-kernel.c
 --- a/lisp-kernel/pmcl-kernel.c
 +++ b/lisp-kernel/pmcl-kernel.c
-@@ -2695,16 +2695,20 @@
+@@ -2695,16 +2695,21 @@
  get_executable_dynamic_entries()
  {
 +#ifdef CCL_STATIC_LINK
@@ -11,7 +11,14 @@ diff --git a/lisp-kernel/pmcl-kernel.c b/lisp-kernel/pmcl-kernel.c
  #ifndef CCLSHARED
    extern Elf_Dyn_thing _DYNAMIC[];
    return _DYNAMIC;
-@@ -2709,6 +2713,7 @@
+ #else
+ #ifdef ANDROID
+   extern Elf_Dyn_thing *android_executable_dynamic_section;
+ 
+   Elf_Dyn_thing *result = android_executable_dynamic_section;
+   return result;
+ #else
+ #error need implementation for get_executable_dynamic_entries from dso
  #endif
  #endif
 +#endif
@@ -37,7 +44,7 @@ diff --git a/lisp-kernel/pmcl-kernel.c b/lisp-kernel/pmcl-kernel.c
 diff --git a/level-0/l0-cfm-support.lisp b/level-0/l0-cfm-support.lisp
 --- a/level-0/l0-cfm-support.lisp
 +++ b/level-0/l0-cfm-support.lisp
-@@ -300,5 +300,8 @@
+@@ -300,5 +300,7 @@
  (defun %walk-shared-libraries (f)
    (let* ((loaded (%link-map-address)))
 -    (do* ((map (pref loaded :link_map.l_next) (pref map :link_map.l_next)))
