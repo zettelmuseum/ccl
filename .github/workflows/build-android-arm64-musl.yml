@@ -211,7 +211,8 @@ jobs:
           # The newly built static CCL now compiles the complete Lisp system
           # and builds its own kernel. Reload is tested separately below so
           # a cold-load failure cannot hide the compiler's diagnostic output.
-          ./arm64cl --batch --quiet -n             -e '(rebuild-ccl :clean t :kernel t :reload nil :verbose t)' </dev/null
+          ./arm64cl --batch --quiet -n \
+            -e '(rebuild-ccl :clean t :kernel t :reload nil :verbose t)' </dev/null
           test -s arm64-boot
           file arm64cl
           readelf -h arm64cl | grep -Eq 'Type:.*EXEC'
@@ -222,10 +223,15 @@ jobs:
           cd ccl
           printf '(save-application "arm64cl-selfhost.image")\n' > "$RUNNER_TEMP/selfhost-reload.in"
           set +e
-          gdb --batch             -ex 'set pagination off'             -ex "run < $RUNNER_TEMP/selfhost-reload.in"             -ex 'thread apply all bt full'             --args ./arm64cl --image-name arm64-boot --no-init --batch             2>&1 | tee "$RUNNER_TEMP/ccl-selfhost-reload-gdb.log"
+          gdb --batch \
+            -ex 'set pagination off' \
+            -ex "run < $RUNNER_TEMP/selfhost-reload.in" \
+            -ex 'thread apply all bt full' \
+            --args ./arm64cl --image-name arm64-boot --no-init --batch \
+            2>&1 | tee "$RUNNER_TEMP/ccl-selfhost-reload-gdb.log"
           gdb_status=${PIPESTATUS[0]}
           set -e
-          if grep -Eq 'Program received signal|FATAL \\(' "$RUNNER_TEMP/ccl-selfhost-reload-gdb.log"; then
+          if grep -Eq 'Program received signal|FATAL' "$RUNNER_TEMP/ccl-selfhost-reload-gdb.log"; then
             echo "Self-hosted kernel failed while loading its boot image" >&2
             exit 1
           fi
