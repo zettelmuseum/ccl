@@ -66,22 +66,212 @@ jobs:
           git diff --check
           git diff --stat
 
+      - name: Resolve official bootstrap release
+        id: bootstrap
+        run: |
+          set -eux
+          tag="$(curl --fail --location --silent --show-error \
+            https://api.github.com/repos/Clozure/ccl/releases/latest | jq -r .tag_name)"
+          test -n "$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Cache APT packages
+        uses: actions/cache@v4
+        with:
+          path: /var/cache/apt/archives/*.deb
+          key: ${{ runner.os }}-${{ runner.arch }}-apt-ccl-musl-gdb-v1
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-apt-ccl-musl-
+
       - name: Install build tools
         run: |
           set -eux
+          sudo mkdir -p /var/cache/apt/archives
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            binutils build-essential curl gdb m4 musl-tools
+            binutils build-essential ccache curl gdb jq m4 musl-tools
           command -v musl-gcc
+          command -v ccache
           musl-gcc -print-file-name=libc.a
+
+      - name: Cache official Linux ARM64 bootstrap
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/linuxarm64-bootstrap.tar.gz
+          key: ${{ runner.os }}-${{ runner.arch }}-ccl-bootstrap-${{ steps.bootstrap.outputs.tag }}
 
       - name: Download official Linux ARM64 bootstrap
         run: |
           set -eux
-          curl --fail --location --silent --show-error \
-            https://github.com/Clozure/ccl/releases/latest/download/linuxarm64.tar.gz \
-            --output "$RUNNER_TEMP/linuxarm64-bootstrap.tar.gz"
-          tar -tzf "$RUNNER_TEMP/linuxarm64-bootstrap.tar.gz" | grep -E '(^|/)arm64cl(\.image)?$'
+          if [ ! -s "$RUNNER_TEMP/linuxarm64-bootstrap.tar.gz" ]; then
+            curl --fail --location --silent --show-error \
+              "https://github.com/Clozure/ccl/releases/download/${{ steps.bootstrap.outputs.tag }}/linuxarm64.tar.gz" \
+              --output "$RUNNER_TEMP/linuxarm64-bootstrap.tar.gz"
+          fi
+          tar -tzf "$RUNNER_TEMP/linuxarm64-bootstrap.tar.gz" | grep -E '(^|/)arm64cl(\.image)?
+
+      - name: Cache C compiler results
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ${{ runner.os }}-${{ runner.arch }}-ccl-ccache-${{ hashFiles('patches/**', '.github/workflows/build-android-arm64-musl.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-ccl-ccache-
+
+      - name: Configure the static musl toolchain
+        run: |
+          set -eux
+          export CCACHE_DIR="$RUNNER_TEMP/ccache"
+          export CCACHE_COMPILERCHECK=content
+          ccache --set-config=max_size=2G
+          toolbin="$RUNNER_TEMP/aarch64-linux-musl/bin"
+          mkdir -p "$toolbin"
+
+          cat > "$toolbin/aarch64-linux-musl-gcc" <<'EOF'
+          #!/bin/sh
+          # Match CCL's normal Linux PIE model, but link it fully statically.
+          exec ccache musl-gcc "$@" -DCCL_STATIC_LINK -fPIE -static-pie \
+            -Wl,-z,max-page-size=16384
+          EOF
+          chmod +x "$toolbin/aarch64-linux-musl-gcc"
+
+          # The ARM64 runner is native AArch64, so its assembler is the
+          # correct target assembler as well.
+          ln -s "$(command -v as)" "$toolbin/aarch64-linux-musl-as"
+
+          echo "$toolbin" >> "$GITHUB_PATH"
+          echo "CROSS=aarch64-linux-musl-" >> "$GITHUB_ENV"
+          echo "CCACHE_DIR=$RUNNER_TEMP/ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
+
+      - name: Verify the musl compiler really links statically
+        run: |
+          set -eux
+          cat > "$RUNNER_TEMP/static-probe.c" <<'C'
+          int main(void) { return 0; }
+          C
+          "$RUNNER_TEMP/aarch64-linux-musl/bin/aarch64-linux-musl-gcc" \
+            "$RUNNER_TEMP/static-probe.c" -o "$RUNNER_TEMP/static-probe"
+          file "$RUNNER_TEMP/static-probe" | grep -Eq '(statically linked|static-pie linked)'
+          readelf -h "$RUNNER_TEMP/static-probe" | grep -Eq 'Type:.*DYN'
+          if readelf -lW "$RUNNER_TEMP/static-probe" | grep -q 'INTERP'; then
+            echo "musl toolchain still produced an ELF interpreter" >&2
+            exit 1
+          fi
+          readelf -h "$RUNNER_TEMP/static-probe" | grep -q 'AArch64'
+          if readelf -d "$RUNNER_TEMP/static-probe" 2>/dev/null | grep -q 'NEEDED'; then
+            echo "static PIE probe has a dynamic dependency" >&2
+            exit 1
+          fi
+
+      - name: Build the new kernel without hiding its reload failure
+        run: |
+          set -euxo pipefail
+          cd ccl
+          # :FULL forces :RELOAD even if :RELOAD NIL is supplied. Spell out
+          # the equivalent operations so that GDB can inspect the new kernel.
+          ./arm64cl --batch --quiet -n -e '(rebuild-ccl :clean t :kernel t :reload nil :verbose t)' </dev/null
+          test -s arm64-boot
+          file arm64cl
+          readelf -h arm64cl | grep -Eq 'Type:.*DYN'
+
+      - name: Diagnose the new kernel while loading the bootstrap image
+        run: |
+          set -euxo pipefail
+          cd ccl
+          printf '(save-application "arm64cl.image")\n' > "$RUNNER_TEMP/reload.in"
+          set +e
+          gdb --batch \
+            -ex 'set pagination off' \
+            -ex "run < $RUNNER_TEMP/reload.in" \
+            -ex 'thread apply all bt full' \
+            --args ./arm64cl --image-name arm64-boot --no-init --batch \
+            2>&1 | tee "$RUNNER_TEMP/ccl-reload-gdb.log"
+          gdb_status=${PIPESTATUS[0]}
+          set -e
+          if grep -q 'Program received signal SIGSEGV' "$RUNNER_TEMP/ccl-reload-gdb.log"; then
+            echo "New static CCL kernel segfaulted while loading arm64-boot" >&2
+            exit 1
+          fi
+          test "$gdb_status" -eq 0
+          test -s arm64cl.image
+
+      - name: Self-hosting rebuild with the new static CCL
+        run: |
+          set -euxo pipefail
+          cd ccl
+          # This invocation is already running the musl-linked arm64cl
+          # produced by the previous step. It recompiles CCL and rebuilds
+          # its own kernel and heap image a second time.
+          ./arm64cl --batch --quiet -n -e '(rebuild-ccl :full t)' </dev/null
+
+      - name: Verify static Android-oriented ELF and compile Lisp
+        run: |
+          set -euxo pipefail
+          binary="ccl/arm64cl"
+
+          file "$binary"
+          file "$binary" | grep -Eq '(statically linked|static-pie linked)'
+          readelf -h "$binary" | grep -q 'AArch64'
+          readelf -h "$binary" | grep -Eq 'Type:.*DYN'
+
+          if readelf -lW "$binary" | grep -q 'INTERP'; then
+            echo "Unexpected ELF interpreter: binary is not fully static" >&2
+            exit 1
+          fi
+
+          if readelf -d "$binary" 2>/dev/null | grep -q 'NEEDED'; then
+            echo "Unexpected dynamic library dependency" >&2
+            exit 1
+          fi
+
+          mapfile -t load_alignments < <(readelf -lW "$binary" | awk '$1 == "LOAD" { print $NF }')
+          test "${#load_alignments[@]}" -gt 0
+          for alignment in "${load_alignments[@]}"; do
+            if (( alignment < 0x4000 )); then
+              echo "LOAD segment alignment below 16 KiB: $alignment" >&2
+              exit 1
+            fi
+          done
+
+          cat > "$RUNNER_TEMP/ccl-self-check.lisp" <<'LISP'
+          (defun ccl-self-hosting-smoke (n)
+            (* n 2))
+          LISP
+
+          ./arm64cl --batch --quiet -n \
+            -e "(progn
+                  (compile-file \"$RUNNER_TEMP/ccl-self-check.lisp\"
+                                :output-file \"$RUNNER_TEMP/ccl-self-check.fasl\")
+                  (load \"$RUNNER_TEMP/ccl-self-check.fasl\")
+                  (assert (= 84 (ccl-self-hosting-smoke 42)))
+                  (format t \"Static musl CCL compile/load smoke test: OK~%\"))" \
+            </dev/null
+
+          printf 'Upstream commit: %s\n' "$(git -C ccl rev-parse HEAD)" > ccl/BUILD-INFO.txt
+          printf 'Target: Linux/Android arm64 (AArch64), musl, static\n' >> ccl/BUILD-INFO.txt
+          printf 'ELF LOAD alignment: at least 16 KiB\n' >> ccl/BUILD-INFO.txt
+
+      - name: Show compiler cache statistics
+        if: always()
+        run: ccache --show-stats || true
+
+      - name: Package CCL
+        run: |
+          set -eux
+          tar --exclude=.git -czf ccl-android-arm64-musl.tar.gz -C ccl .
+          sha256sum ccl-android-arm64-musl.tar.gz > ccl-android-arm64-musl.tar.gz.sha256
+
+      - name: Publish build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ccl-android-arm64-musl
+          path: |
+            ccl-android-arm64-musl.tar.gz
+            ccl-android-arm64-musl.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 30
+
           tar -xzf "$RUNNER_TEMP/linuxarm64-bootstrap.tar.gz" -C ccl
           test -x ccl/arm64cl
           test -s ccl/arm64cl.image
