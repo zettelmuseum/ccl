@@ -1,0 +1,148 @@
+name: Build static Clozure CL for Android arm64 (musl)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ccl-android-arm64-musl
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out build recipe
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check out upstream Clozure CL
+        uses: actions/checkout@v7
+        with:
+          repository: Clozure/ccl
+          ref: master
+          path: ccl
+          persist-credentials: false
+
+      - name: Install build tools
+        run: |
+          set -eux
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            binutils build-essential curl m4 musl-tools
+          command -v musl-gcc
+          musl-gcc -print-file-name=libc.a
+
+      - name: Download official Linux ARM64 bootstrap
+        run: |
+          set -eux
+          curl --fail --location --silent --show-error \
+            https://github.com/Clozure/ccl/releases/latest/download/linuxarm64.tar.gz \
+            --output "$RUNNER_TEMP/linuxarm64-bootstrap.tar.gz"
+          tar -tzf "$RUNNER_TEMP/linuxarm64-bootstrap.tar.gz" | grep -E '(^|/)arm64cl(\.image)?$'
+          tar -xzf "$RUNNER_TEMP/linuxarm64-bootstrap.tar.gz" -C ccl
+          test -x ccl/arm64cl
+          test -s ccl/arm64cl.image
+
+      - name: Configure the static musl toolchain
+        run: |
+          set -eux
+          toolbin="$RUNNER_TEMP/aarch64-linux-musl/bin"
+          mkdir -p "$toolbin"
+
+          cat > "$toolbin/aarch64-linux-musl-gcc" <<'EOF'
+          #!/bin/sh
+          exec musl-gcc -static -Wl,-z,max-page-size=16384 "$@"
+          EOF
+          chmod +x "$toolbin/aarch64-linux-musl-gcc"
+
+          # The ARM64 runner is native AArch64, so its assembler is the
+          # correct target assembler as well.
+          ln -s "$(command -v as)" "$toolbin/aarch64-linux-musl-as"
+
+          echo "$toolbin" >> "$GITHUB_PATH"
+          echo "CROSS=aarch64-linux-musl-" >> "$GITHUB_ENV"
+
+      - name: First full rebuild from the official bootstrap
+        run: |
+          set -euxo pipefail
+          cd ccl
+          ./arm64cl --batch --quiet -n -e '(rebuild-ccl :full t)' </dev/null
+
+      - name: Self-hosting rebuild with the new static CCL
+        run: |
+          set -euxo pipefail
+          cd ccl
+          # This invocation is already running the musl-linked arm64cl
+          # produced by the previous step. It recompiles CCL and rebuilds
+          # its own kernel and heap image a second time.
+          ./arm64cl --batch --quiet -n -e '(rebuild-ccl :full t)' </dev/null
+
+      - name: Verify static Android-oriented ELF and compile Lisp
+        run: |
+          set -euxo pipefail
+          binary="ccl/arm64cl"
+
+          file "$binary"
+          file "$binary" | grep -q 'statically linked'
+          readelf -h "$binary" | grep -q 'AArch64'
+
+          if readelf -lW "$binary" | grep -q 'INTERP'; then
+            echo "Unexpected ELF interpreter: binary is not fully static" >&2
+            exit 1
+          fi
+
+          if readelf -d "$binary" 2>/dev/null | grep -q 'NEEDED'; then
+            echo "Unexpected dynamic library dependency" >&2
+            exit 1
+          fi
+
+          mapfile -t load_alignments < <(readelf -lW "$binary" | awk '$1 == "LOAD" { print $NF }')
+          test "${#load_alignments[@]}" -gt 0
+          for alignment in "${load_alignments[@]}"; do
+            if (( alignment < 0x4000 )); then
+              echo "LOAD segment alignment below 16 KiB: $alignment" >&2
+              exit 1
+            fi
+          done
+
+          cat > "$RUNNER_TEMP/ccl-self-check.lisp" <<'LISP'
+          (defun ccl-self-hosting-smoke (n)
+            (* n 2))
+          LISP
+
+          ./arm64cl --batch --quiet -n \
+            -e "(progn
+                  (compile-file \"$RUNNER_TEMP/ccl-self-check.lisp\"
+                                :output-file \"$RUNNER_TEMP/ccl-self-check.fasl\")
+                  (load \"$RUNNER_TEMP/ccl-self-check.fasl\")
+                  (assert (= 84 (ccl-self-hosting-smoke 42)))
+                  (format t \"Static musl CCL compile/load smoke test: OK~%\"))" \
+            </dev/null
+
+          printf 'Upstream commit: %s\n' "$(git -C ccl rev-parse HEAD)" > ccl/BUILD-INFO.txt
+          printf 'Target: Linux/Android arm64 (AArch64), musl, static\n' >> ccl/BUILD-INFO.txt
+          printf 'ELF LOAD alignment: at least 16 KiB\n' >> ccl/BUILD-INFO.txt
+
+      - name: Package CCL
+        run: |
+          set -eux
+          tar --exclude=.git -czf ccl-android-arm64-musl.tar.gz -C ccl .
+          sha256sum ccl-android-arm64-musl.tar.gz > ccl-android-arm64-musl.tar.gz.sha256
+
+      - name: Publish build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ccl-android-arm64-musl
+          path: |
+            ccl-android-arm64-musl.tar.gz
+            ccl-android-arm64-musl.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 30
