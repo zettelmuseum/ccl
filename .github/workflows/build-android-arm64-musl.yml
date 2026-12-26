@@ -232,8 +232,9 @@ jobs:
           # The bootstrap kernel is still dynamically linked and can load the
           # new boot image. Generate the EEP table from that image, where the
           # current L0 definitions and complete external-entry registry exist.
-          cat > "$RUNNER_TEMP/generate-eep-table.lisp" <<'LISP'
-          (generate-external-functions "lisp-kernel/linuxarm64/external-functions.h")
+          cat > "$RUNNER_TEMP/generate-eep-table.lisp" <<LISP
+          (load "$GITHUB_WORKSPACE/patches/ccl-static-eep-generator.lisp")
+          (generate-static-eep-table "lisp-kernel/linuxarm64/external-functions.h")
           LISP
           # This is the same boot-image invocation used internally by
           # REBUILD-CCL: load arm64-boot, then read the Lisp forms from stdin.
@@ -284,7 +285,9 @@ jobs:
             </dev/null
           test -s arm64-boot
           ./arm64cl --batch --quiet -n \
-            -e '(generate-external-functions "lisp-kernel/linuxarm64/external-functions.h")' \
+            -e "(progn
+                  (load \"$GITHUB_WORKSPACE/patches/ccl-static-eep-generator.lisp\")
+                  (generate-static-eep-table \"lisp-kernel/linuxarm64/external-functions.h\"))" \
             </dev/null
           test -s lisp-kernel/linuxarm64/external-functions.h
           grep -q 'external_function external_functions' lisp-kernel/linuxarm64/external-functions.h
