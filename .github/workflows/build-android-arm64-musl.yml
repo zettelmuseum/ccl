@@ -91,11 +91,11 @@ jobs:
           compile_path = Path("lib/compile-ccl.lisp")
           compile_source = compile_path.read_text()
           indent = " " * 15
-          old_compile = "(when kernel\\n" + indent + "(when (or clean force)"
+          old_compile = "(when kernel\n" + indent + "(when (or clean force)"
           new_compile = (
-              "(when kernel\\n" + indent +
-              "(generate-external-functions\\n" + " " * 16 +
-              '"lisp-kernel/linuxarm64/external-functions.h")\\n' +
+              "(when kernel\n" + indent +
+              "(generate-external-functions\n" + " " * 16 +
+              '"lisp-kernel/linuxarm64/external-functions.h")\n' +
               indent + "(when (or clean force)"
           )
           if compile_source.count(old_compile) != 1:
