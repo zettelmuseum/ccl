@@ -197,6 +197,18 @@ jobs:
               raise SystemExit("Expected one Android temporary-file template")
           linux_files.write_text(linux_source.replace(old_tmp, new_tmp, 1))
 
+          # realpath can report EAGAIN while a FASL is being atomically
+          # replaced. For this transient case, retain the original pathname:
+          # subsequent stat/open calls still resolve it normally.
+          old_realpath_error = """\t    (unless (= errno (- #$ENOENT))
+          \t      (signal-file-error errno namestring)))"""
+          new_realpath_error = """\t    (cond ((= errno (- #$ENOENT)) nil)
+          \t          ((= errno (- #$EAGAIN)) namestring)
+          \t          (t (signal-file-error errno namestring))))"""
+          if linux_source.count(old_realpath_error) != 1:
+              raise SystemExit("Expected one %realpath errno handler")
+          linux_files.write_text(linux_source.replace(old_realpath_error, new_realpath_error, 1))
+
           PY
 
           git diff --check
