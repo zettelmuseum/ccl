@@ -2,8 +2,7 @@ diff --git a/level-0/l0-cfm-support.lisp b/level-0/l0-cfm-support.lisp
 index 7fff136..5c12505 100644
 --- a/level-0/l0-cfm-support.lisp
 +++ b/level-0/l0-cfm-support.lisp
-@@ -1,6 +1,8 @@
- 
+@@ -300,5 +300,7 @@
  (defun %walk-shared-libraries (f)
    (let* ((loaded (%link-map-address)))
 -    (do* ((map (pref loaded :link_map.l_next) (pref map :link_map.l_next)))
