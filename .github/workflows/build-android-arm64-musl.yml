@@ -193,10 +193,9 @@ jobs:
           gdb --batch \
             -ex 'set pagination off' \
             -ex 'handle SIGILL nostop noprint pass' \
-            -ex 'handle SIGTRAP nostop noprint pass' \
             -ex "run < $RUNNER_TEMP/reload.in" \
             -ex 'thread apply all bt full' \
-            --args ./arm64cl --image-name arm64-boot --no-init --batch \
+            --args ./arm64cl --no-sigtrap --image-name arm64-boot --no-init --batch \
             2>&1 | tee "$RUNNER_TEMP/ccl-reload-gdb.log"
           gdb_status=${PIPESTATUS[0]}
           set -e
@@ -230,10 +229,9 @@ jobs:
           gdb --batch \
             -ex 'set pagination off' \
             -ex 'handle SIGILL nostop noprint pass' \
-            -ex 'handle SIGTRAP nostop noprint pass' \
             -ex "run < $RUNNER_TEMP/selfhost-reload.in" \
             -ex 'thread apply all bt full' \
-            --args ./arm64cl --image-name arm64-boot --no-init --batch \
+            --args ./arm64cl --no-sigtrap --image-name arm64-boot --no-init --batch \
             2>&1 | tee "$RUNNER_TEMP/ccl-selfhost-reload-gdb.log"
           gdb_status=${PIPESTATUS[0]}
           set -e
@@ -290,6 +288,7 @@ jobs:
           printf 'Upstream commit: %s\n' "$(git -C ccl rev-parse HEAD)" > ccl/BUILD-INFO.txt
           printf 'Target: Linux/Android arm64 (AArch64), musl, static\n' >> ccl/BUILD-INFO.txt
           printf 'ELF type: ET_EXEC (non-PIE)\n' >> ccl/BUILD-INFO.txt
+          printf 'Final heap image: arm64cl.image (self-hosted)\n' >> ccl/BUILD-INFO.txt
           printf 'ELF LOAD alignment: at least 16 KiB\n' >> ccl/BUILD-INFO.txt
 
       - name: Show compiler cache statistics
@@ -320,6 +319,8 @@ jobs:
       - name: Package CCL
         run: |
           set -eux
+          cp ccl/arm64cl-selfhost.image ccl/arm64cl.image
+          test -s ccl/arm64cl.image
           tar --exclude=.git -czf ccl-android-arm64-musl.tar.gz -C ccl .
           sha256sum ccl-android-arm64-musl.tar.gz > ccl-android-arm64-musl.tar.gz.sha256
 
