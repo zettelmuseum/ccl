@@ -148,25 +148,11 @@ jobs:
               raise SystemExit("Expected one exact ARM64 static-area relocation function")
           image.write_text(image_source.replace(old_weakvll, new_weakvll, 1))
 
-          # realpath(3) can transiently return EAGAIN while CCL is
-          # compiling/loading many FASLs. Retry that specific transient error.
+          # realpath(3) can transiently return EAGAIN during heavy FASL
+          # compilation/loading. Retry only that transient error, at most
+          # five times; preserve normal ENOENT and all other error behavior.
           linux_files = Path("level-1/linux-files.lisp")
           linux_source = linux_files.read_text()
-          old_realpath = """        (if (%null-ptr-p result)
-          (let ((errno (%get-errno)))
-            (unless (= errno (- #$ENOENT))
-              (signal-file-error errno namestring))
-          (get-foreign-namestring result))))))"""
-          new_realpath = """        (if (%null-ptr-p result)
-          (let ((errno (%get-errno)))
-            (cond ((= errno (- #$ENOENT)) nil)
-                  ((and (= errno (- #$EAGAIN))
-                        (< attempt 4))
-                   (setq retry t))
-                  (t (signal-file-error errno namestring))))
-          (get-foreign-namestring result))))))"""
-          # Keep this block replacement separate below; the upstream source
-          # uses a bounded retry loop around realpath rather than hiding errors.
           old_realpath_block = """      (let* ((result (ff-call
                       (%kernel-import target::kernel-import-lisp-realpath)
                       :address name
@@ -178,10 +164,9 @@ jobs:
             (unless (= errno (- #$ENOENT))
               (signal-file-error errno namestring)))
           (get-foreign-namestring result))))"""
-          new_realpath_block = """      (do* ((attempt 0 (1+ attempt))
-            (retry nil nil)
-            (value nil))
-           (value)
+          new_realpath_block = """      (do* ((attempt 0 (1+ attempt)))
+           ((> attempt 4)
+            (signal-file-error (- #$EAGAIN) namestring))
         (let* ((result (ff-call
                         (%kernel-import target::kernel-import-lisp-realpath)
                         :address name
@@ -192,10 +177,10 @@ jobs:
             (let ((errno (%get-errno)))
               (cond ((= errno (- #$ENOENT))
                      (return nil))
-                    ((and (= errno (- #$EAGAIN)) (< attempt 4))
-                     (setq retry t))
+                    ((= errno (- #$EAGAIN))
+                     nil)
                     (t (signal-file-error errno namestring))))
-            (return (get-foreign-namestring result))))))"""
+            (return (get-foreign-namestring result)))))"""
           if linux_source.count(old_realpath_block) != 1:
               raise SystemExit("Expected one exact %realpath implementation")
           linux_source = linux_source.replace(old_realpath_block, new_realpath_block, 1)
