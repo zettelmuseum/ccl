@@ -115,6 +115,11 @@ jobs:
           make_source = make_source.replace(
               "threads.h arm64-exceptions.h $(PLATFORM_H)",
               "threads.h arm64-exceptions.h $(PLATFORM_H) external-functions.h", 1)
+          old_defines = "CDEFINES = -DLINUX -DARM64 -D_REENTRANT -D_GNU_SOURCE -DVC_REVISION=$(VC_REVISION)"
+          new_defines = "CDEFINES = -DLINUX -DARM64 -D_REENTRANT -D_GNU_SOURCE -DSTATIC -DVC_REVISION=$(VC_REVISION)"
+          if make_source.count(old_defines) != 1:
+              raise SystemExit("Expected one exact ARM64 kernel define list")
+          make_source = make_source.replace(old_defines, new_defines, 1)
           makefile.write_text(make_source)
           PY
 
