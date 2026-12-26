@@ -74,11 +74,14 @@ jobs:
         run: |
           set -eux
           asset_url="https://github.com/Clozure/ccl/releases/latest/download/linuxarm64.tar.gz"
-          resolved_url="$(curl --head --fail --location --silent --show-error \
-            --output /dev/null --write-out '%{url_effective}' "$asset_url")"
-          tag="$(printf '%s\n' "$resolved_url" | sed -E 's#^.*/releases/download/([^/]+)/.*#\1#')"
+          redirect_url="$(curl --head --fail --silent --show-error \
+            --output /dev/null --write-out '%{redirect_url}' "$asset_url")"
+          case "$redirect_url" in
+            */releases/download/*) ;;
+            *) echo "Could not resolve the official CCL release URL: $redirect_url" >&2; exit 1 ;;
+          esac
+          tag="$(printf '%s\n' "$redirect_url" | sed -E 's#^.*/releases/download/([^/]+)/.*#\1#')"
           test -n "$tag"
-          test "$tag" != "$resolved_url"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Cache APT packages
