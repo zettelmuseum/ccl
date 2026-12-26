@@ -4,7 +4,7 @@ Dieses Repository enthält die Build-Rezeptur; die unveränderten CCL-Quellen we
 
 ## Build
 
-Der Workflow `.github/workflows/build-android-arm64-musl.yml` läuft auf einem nativen `ubuntu-24.04-arm`-Runner. Er lädt das offizielle Linux/ARM64-Bootstrap-Abbild und baut den Kernel mit `musl-gcc`. Die Linkeroptionen erzwingen statisches PIE-Linking gegen musl und eine maximale ELF-LOAD-Seitenausrichtung von 16 KiB. Damit bleibt die für den Linux-Port übliche positionsunabhängige Ausführungsform erhalten, aber ohne ELF-Interpreter oder dynamische Bibliotheksabhängigkeiten. Ein separates Probeprogramm prüft ELF-Typ, Architektur, Interpreterfreiheit, Abhängigkeiten und LOAD-Ausrichtung vor dem CCL-Build.
+Der Workflow `.github/workflows/build-android-arm64-musl.yml` läuft auf einem nativen `ubuntu-24.04-arm`-Runner. Er lädt das offizielle Linux/ARM64-Bootstrap-Abbild und baut den Kernel mit `musl-gcc`. Die Linkeroptionen erzwingen ein vollständig statisches, nicht-PIE-Executable gegen musl (`ET_EXEC`) und eine maximale ELF-LOAD-Seitenausrichtung von 16 KiB. Static PIE führte bei CCL zu einem Absturz bereits in Musls `_start_c`; der nicht-PIE-Aufbau wird deshalb ausdrücklich bevorzugt. Ein Probeprogramm prüft nicht nur ELF-Typ, Architektur, Interpreterfreiheit, Abhängigkeiten und LOAD-Ausrichtung, sondern wird auch tatsächlich auf dem ARM64-Runner gestartet. Ein separates Probeprogramm prüft ELF-Typ, Architektur, Interpreterfreiheit, Abhängigkeiten und LOAD-Ausrichtung vor dem CCL-Build.
 
 ## Musl- und Static-Link-Anpassungen
 
@@ -12,12 +12,24 @@ Der Upstream-Code wird direkt aus `Clozure/ccl` ausgecheckt. Die musl-Kompatibil
 
 Deshalb enthält dieses Repository `patches/ccl-static-no-dynamic.patch`. Nur beim statischen Build definiert der Compiler `CCL_STATIC_LINK`; in diesem Fall liefert die Kernelabfrage keinen Runtime-Linker-Eintrag. Die Lisp-Initialisierung behandelt eine fehlende Link-Map ebenfalls als gültigen Fall. Der Patch wird im Workflow auf den ausgecheckten Upstream-Quellbaum angewendet; der Upstream selbst wird nicht verändert.
 
-Anschließend führt der Workflow zwei vollständige Selbst-Rebuilds aus:
+Der Build ist in getrennte Phasen aufgeteilt, damit ein Fehler beim Kaltstart des neu gebauten Kernels die eigentliche Kompilierdiagnose nicht verdeckt:
 
-1. Das offizielle ARM64-Bootstrap-CCL führt `(rebuild-ccl :full t)` aus.
-2. Das dabei erzeugte statische musl-CCL führt denselben vollständigen Rebuild erneut selbst aus.
+1. Das offizielle ARM64-Bootstrap-CCL kompiliert die Lisp-Systemmodule und baut mit `(rebuild-ccl :clean t :kernel t :reload nil)` den ersten Kernel sowie das Boot-Image.
+2. GDB startet den neuen statischen Kernel mit dem erzeugten Boot-Image und prüft, ob es korrekt geladen werden kann.
+3. Dieser neue statische musl-Kernel kompiliert anschließend selbst noch einmal das vollständige Lisp-System und baut seinen eigenen Kernel samt Boot-Image.
+4. Ein separater GDB-Lauf testet den Kaltstart dieses selbst gebauten Kernels mit seinem Boot-Image. Bei Erfolg wird ein eigenes Test-Heap-Image gespeichert und für den abschließenden Lisp-Compile/Load-Test verwendet.
 
-Der zweite Durchlauf ist der Selbsthosting-Nachweis: Er wird mit dem im ersten Durchlauf neu gebauten, statischen CCL ausgeführt. Danach prüft der Workflow die AArch64-Architektur, das Fehlen eines ELF-Interpreters und dynamischer Bibliotheksabhängigkeiten sowie die 16-KiB-Ausrichtung aller LOAD-Segmente. Abschließend wird ein kleiner Lisp-Quelltext mit dem erzeugten CCL kompiliert und ausgeführt.
+Das ist der Selbsthosting-Nachweis: Der bereits neu gebaute statische CCL-Prozess kompiliert die CCL-Lisp-Quellen und baut den Kernel erneut. Die Reload-Tests sind absichtlich separat, weil `:full t` intern `:reload t` erzwingt und bei einem Kaltstartfehler sonst die eigentliche Build-Diagnose verborgen bleibt. Danach prüft der Workflow die AArch64-Architektur, `ET_EXEC`, das Fehlen eines ELF-Interpreters und dynamischer Bibliotheksabhängigkeiten sowie die 16-KiB-Ausrichtung aller LOAD-Segmente. Abschließend wird ein kleiner Lisp-Quelltext mit dem selbst gebauten CCL kompiliert und ausgeführt.
+
+## Workflow-Caches
+
+Der Workflow verwendet getrennte GitHub-Actions-Caches für:
+
+- heruntergeladene APT-.deb`-Pakete,
+- das offizielle ARM64-Bootstrap-Archiv (Cache-Schlüssel enthält das Upstream-Release-Tag),
+- `ccache` für wiederverwendbare Compiler-Ergebnisse (bis zu 2 GiB; Compiler und Flags werden berücksichtigt).
+
+Die Cache-Wiederherstellung und das explizite Speichern sind getrennte Schritte. Die Speicherschritte laufen mit `if: always()`, damit auch nach einem fehlgeschlagenen Diagnose- oder Buildschritt bereits heruntergeladene Pakete und Compiler-Ergebnisse gesichert werden. Die Cache-Trefferstatistik wird im Workflow-Log ausgegeben.
 
 ## Ergebnis
 
