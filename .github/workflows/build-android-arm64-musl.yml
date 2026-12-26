@@ -223,12 +223,18 @@ jobs:
         run: |
           set -euxo pipefail
           cd ccl
-          # Compile and xload Lisp in one bootstrap process, then export its
-          # EEP registry before building the static kernel.
+          # Compile and cross-load the target Lisp system first.
           ./arm64cl --batch --quiet -n \
-            -e '(progn
-                  (rebuild-ccl :clean t :kernel nil :reload nil :verbose t)
-                  (generate-external-functions "lisp-kernel/linuxarm64/external-functions.h"))' \
+            -e '(rebuild-ccl :clean t :kernel nil :reload nil :verbose t)' \
+            </dev/null
+          test -s arm64-boot
+
+          # The bootstrap kernel is still dynamically linked and can load the
+          # new boot image. Generate the EEP table from that image, where the
+          # current L0 definitions and complete external-entry registry exist.
+          cp arm64-boot arm64cl.image
+          ./arm64cl --no-init --batch \
+            -e '(generate-external-functions "lisp-kernel/linuxarm64/external-functions.h")' \
             </dev/null
           test -s lisp-kernel/linuxarm64/external-functions.h
           grep -q 'external_function external_functions' lisp-kernel/linuxarm64/external-functions.h
@@ -268,12 +274,14 @@ jobs:
         run: |
           set -euxo pipefail
           cd ccl
-          # The new static CCL recompiles Lisp and regenerates the EEP table
-          # in one process. It then builds the replacement kernel itself.
+          # The running self-hosted image already contains the L0 EEP
+          # registry and generator loaded during the bootstrap image test.
           ./arm64cl --batch --quiet -n \
-            -e '(progn
-                  (rebuild-ccl :clean t :kernel nil :reload nil :verbose t)
-                  (generate-external-functions "lisp-kernel/linuxarm64/external-functions.h"))' \
+            -e '(rebuild-ccl :clean t :kernel nil :reload nil :verbose t)' \
+            </dev/null
+          test -s arm64-boot
+          ./arm64cl --no-init --batch \
+            -e '(generate-external-functions "lisp-kernel/linuxarm64/external-functions.h")' \
             </dev/null
           test -s lisp-kernel/linuxarm64/external-functions.h
           grep -q 'external_function external_functions' lisp-kernel/linuxarm64/external-functions.h
