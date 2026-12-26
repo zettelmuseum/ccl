@@ -4,7 +4,7 @@ Dieses Repository enthält die Build-Rezeptur; die unveränderten CCL-Quellen we
 
 ## Build
 
-Der Workflow `.github/workflows/build-android-arm64-musl.yml` läuft auf einem nativen `ubuntu-24.04-arm`-Runner. Er lädt das offizielle Linux/ARM64-Bootstrap-Abbild und baut den Kernel mit `musl-gcc`. Die Linkeroptionen erzwingen ein vollständig statisches, nicht-PIE-Executable gegen musl (`ET_EXEC`) und eine maximale ELF-LOAD-Seitenausrichtung von 16 KiB. Static PIE führte bei CCL zu einem Absturz bereits in Musls `_start_c`; der nicht-PIE-Aufbau wird deshalb ausdrücklich bevorzugt. Ein Probeprogramm prüft nicht nur ELF-Typ, Architektur, Interpreterfreiheit, Abhängigkeiten und LOAD-Ausrichtung, sondern wird auch tatsächlich auf dem ARM64-Runner gestartet. Ein separates Probeprogramm prüft ELF-Typ, Architektur, Interpreterfreiheit, Abhängigkeiten und LOAD-Ausrichtung vor dem CCL-Build.
+Der Workflow `.github/workflows/build-android-arm64-musl.yml` läuft auf einem nativen `ubuntu-24.04-arm`-Runner. Er lädt das offizielle Linux/ARM64-Bootstrap-Abbild und baut den Kernel mit `musl-gcc`. Die Linkeroptionen erzwingen ein vollständig statisches, nicht-PIE-Executable gegen musl (`ET_EXEC`) und eine maximale ELF-LOAD-Seitenausrichtung von 16 KiB. Static PIE führte bei CCL zu einem Absturz bereits in Musls `_start_c`; der nicht-PIE-Aufbau wird deshalb ausdrücklich bevorzugt. Ein Probeprogramm prüft nicht nur ELF-Typ, Architektur, Interpreterfreiheit, Abhängigkeiten und LOAD-Ausrichtung, sondern wird auch tatsächlich auf dem ARM64-Runner gestartet.
 
 ## Musl- und Static-Link-Anpassungen
 
@@ -25,7 +25,7 @@ Das ist der Selbsthosting-Nachweis: Der bereits neu gebaute statische CCL-Prozes
 
 Der Workflow verwendet getrennte GitHub-Actions-Caches für:
 
-- heruntergeladene APT-.deb`-Pakete,
+- heruntergeladene APT-Pakete (`.deb`),
 - das offizielle ARM64-Bootstrap-Archiv (Cache-Schlüssel enthält das Upstream-Release-Tag),
 - `ccache` für wiederverwendbare Compiler-Ergebnisse (bis zu 2 GiB; Compiler und Flags werden berücksichtigt).
 
