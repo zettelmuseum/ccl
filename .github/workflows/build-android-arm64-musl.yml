@@ -145,27 +145,27 @@ jobs:
           gc = Path("lisp-kernel/gc-common.c")
           gc_source = gc.read_text()
           gc_anchor = """      LispObj *base = ptr_from_lispobj(this);
-      LispObj next = base[1];"""
+                LispObj next = base[1];"""
           gc_diagnostic = """      LispObj *base = ptr_from_lispobj(this);
-      {
-        static unsigned weakvll_diag_count = 0;
-        if (weakvll_diag_count < 8) {
-          area *weak_area = area_containing((BytePtr)base);
-          weakvll_diag_count++;
-          fprintf(dbgout,
-                  "CCL_WEAKVLL_DIAG this=%p base=%p area=%p all_areas=%p active_dynamic_area=%p\\n",
-                  (void *)this, (void *)base, (void *)weak_area,
-                  (void *)all_areas, (void *)active_dynamic_area);
-          if (weak_area) {
-            fprintf(dbgout,
-                    "CCL_WEAKVLL_AREA low=%p active=%p high=%p code=%lu\\n",
-                    (void *)weak_area->low, (void *)weak_area->active,
-                    (void *)weak_area->high, (unsigned long)weak_area->code);
-          }
-          fflush(dbgout);
-        }
-      }
-      LispObj next = base[1];"""
+                {
+                  static unsigned weakvll_diag_count = 0;
+                  if (weakvll_diag_count < 8) {
+                    area *weak_area = area_containing((BytePtr)base);
+                    weakvll_diag_count++;
+                    fprintf(dbgout,
+                            "CCL_WEAKVLL_DIAG this=%p base=%p area=%p all_areas=%p active_dynamic_area=%p\\n",
+                            (void *)this, (void *)base, (void *)weak_area,
+                            (void *)all_areas, (void *)active_dynamic_area);
+                    if (weak_area) {
+                      fprintf(dbgout,
+                              "CCL_WEAKVLL_AREA low=%p active=%p high=%p code=%lu\\n",
+                              (void *)weak_area->low, (void *)weak_area->active,
+                              (void *)weak_area->high, (unsigned long)weak_area->code);
+                    }
+                    fflush(dbgout);
+                  }
+                }
+                LispObj next = base[1];"""
           if gc_source.count(gc_anchor) != 1:
               raise SystemExit("Expected one weak-vector list dereference in gc-common.c")
           gc.write_text(gc_source.replace(gc_anchor, gc_diagnostic, 1))
