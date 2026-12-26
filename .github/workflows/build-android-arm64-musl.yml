@@ -187,18 +187,21 @@ jobs:
         run: |
           set -euxo pipefail
           cd ccl
+          rm -f arm64cl.image
           printf '(save-application "arm64cl.image")\n' > "$RUNNER_TEMP/reload.in"
           set +e
           gdb --batch \
             -ex 'set pagination off' \
+            -ex 'handle SIGILL nostop noprint pass' \
+            -ex 'handle SIGTRAP nostop noprint pass' \
             -ex "run < $RUNNER_TEMP/reload.in" \
             -ex 'thread apply all bt full' \
             --args ./arm64cl --image-name arm64-boot --no-init --batch \
             2>&1 | tee "$RUNNER_TEMP/ccl-reload-gdb.log"
           gdb_status=${PIPESTATUS[0]}
           set -e
-          if grep -q 'Program received signal SIGSEGV' "$RUNNER_TEMP/ccl-reload-gdb.log"; then
-            echo "New static CCL kernel segfaulted while loading arm64-boot" >&2
+          if grep -Eq 'Program received signal|FATAL' "$RUNNER_TEMP/ccl-reload-gdb.log"; then
+            echo "New static CCL kernel failed while loading arm64-boot" >&2
             exit 1
           fi
           test "$gdb_status" -eq 0
@@ -221,10 +224,13 @@ jobs:
         run: |
           set -euxo pipefail
           cd ccl
+          rm -f arm64cl-selfhost.image
           printf '(save-application "arm64cl-selfhost.image")\n' > "$RUNNER_TEMP/selfhost-reload.in"
           set +e
           gdb --batch \
             -ex 'set pagination off' \
+            -ex 'handle SIGILL nostop noprint pass' \
+            -ex 'handle SIGTRAP nostop noprint pass' \
             -ex "run < $RUNNER_TEMP/selfhost-reload.in" \
             -ex 'thread apply all bt full' \
             --args ./arm64cl --image-name arm64-boot --no-init --batch \
