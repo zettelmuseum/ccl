@@ -142,9 +142,6 @@ jobs:
           if exception_source.count(anchor) != 1:
               raise SystemExit("Expected one ARM64 protection-handler diagnostic insertion point")
           exceptions.write_text(exception_source.replace(anchor, diagnostic + anchor, 1))
-          PY
-
-          # Trace the weak-vector list head before the GC dereferences it.
           gc = Path("lisp-kernel/gc-common.c")
           gc_source = gc.read_text()
           gc_anchor = """      LispObj *base = ptr_from_lispobj(this);
@@ -172,6 +169,8 @@ jobs:
           if gc_source.count(gc_anchor) != 1:
               raise SystemExit("Expected one weak-vector list dereference in gc-common.c")
           gc.write_text(gc_source.replace(gc_anchor, gc_diagnostic, 1))
+
+          PY
 
           git diff --check
           git diff --stat
