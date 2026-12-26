@@ -191,15 +191,19 @@ jobs:
           # The bootstrap image is compiled on Linux, so #+android-target
           # is discarded before the resulting image ever runs on Termux.
           # Use TMPDIR unconditionally and resolve it at runtime instead.
-          old_tmp = """(with-cstrs ((template #-android-target "/tmp/lisp-tempXXXXXX"
-                                   #+android-target "/data/local/tmp/lisp-tempXXXXXX"))"""
+          import re
+          old_tmp = re.compile(
+              r'\(with-cstrs \(\(template #-android-target "/tmp/lisp-tempXXXXXX"'
+              r'\s+#\+android-target "/data/local/tmp/lisp-tempXXXXXX"\)\)'
+          )
           new_tmp = """(with-cstrs ((template
                                     (concatenate 'string
                                       (string-right-trim "/" (or (getenv "TMPDIR") "/tmp"))
                                       "/lisp-tempXXXXXX")))"""
-          if linux_source.count(old_tmp) != 1:
-              raise SystemExit("Expected one exact get-descriptor-for temp-file template")
-          linux_source = linux_source.replace(old_tmp, new_tmp, 1)
+          matches = list(old_tmp.finditer(linux_source))
+          if len(matches) != 1:
+              raise SystemExit(f"Expected one get-descriptor-for temp-file template, found {len(matches)}")
+          linux_source = old_tmp.sub(lambda _: new_tmp, linux_source, count=1)
           linux_files.write_text(linux_source)
 
           # realpath can report EAGAIN while a FASL is being atomically
