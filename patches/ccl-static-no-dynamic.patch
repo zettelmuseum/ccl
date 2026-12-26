@@ -1,0 +1,53 @@
+diff --git a/lisp-kernel/pmcl-kernel.c b/lisp-kernel/pmcl-kernel.c
+index 0000000..0000000 100644
+--- a/lisp-kernel/pmcl-kernel.c
++++ b/lisp-kernel/pmcl-kernel.c
+@@
+ Elf_Dyn_thing *
+ get_executable_dynamic_entries()
+ {
++#ifdef CCL_STATIC_LINK
++  /* A fully static executable has no dynamic section to inspect. */
++  return NULL;
++#else
+ #ifndef CCLSHARED
+   extern Elf_Dyn_thing _DYNAMIC[];
+   return _DYNAMIC;
+@@
+ #endif
+ #endif
++#endif
+ }
+@@
+   Elf_Dyn_thing *dp;
+ 
+   if (cached_r_debug == NULL) {
+-    for (dp = get_executable_dynamic_entries(); (tag = dp->d_tag) != 0; dp++) {
+-      if (tag == DT_DEBUG) {
+-        cached_r_debug = (void *)(dp->d_un.d_ptr);
+-        break;
++    dp = get_executable_dynamic_entries();
++    if (dp != NULL) {
++      for (; (tag = dp->d_tag) != 0; dp++) {
++        if (tag == DT_DEBUG) {
++          cached_r_debug = (void *)(dp->d_un.d_ptr);
++          break;
++        }
+       }
+     }
+   }
+diff --git a/level-0/l0-cfm-support.lisp b/level-0/l0-cfm-support.lisp
+index 0000000..0000000 100644
+--- a/level-0/l0-cfm-support.lisp
++++ b/level-0/l0-cfm-support.lisp
+@@
+ (defun %walk-shared-libraries (f)
+   (let* ((loaded (%link-map-address)))
+-    (do* ((map (pref loaded :link_map.l_next) (pref map :link_map.l_next)))
+-         ((%null-ptr-p map))
+-      (funcall f map))))
++    ;; Static executables may have no runtime-linker map at all.
++    (unless (or (null loaded) (%null-ptr-p loaded))
++      (do* ((map (pref loaded :link_map.l_next) (pref map :link_map.l_next)))
++           ((%null-ptr-p map))
++        (funcall f map)))))
