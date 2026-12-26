@@ -69,6 +69,21 @@ jobs:
               raise SystemExit("Expected one *statically-linked* definition")
           source = source.replace("(defvar *statically-linked* nil)",
                                   "(defvar *statically-linked* t)", 1)
+          old_address = """(defun shlib-containing-address (address &optional name)
+            (declare (ignore name))
+            (let* ((base (%library-base-containing-address address)))
+              (if base
+                (shared-library-at base))))"""
+          new_address = """(defun shlib-containing-address (address &optional name)
+            (declare (ignore name))
+            ;; A static executable has no shared-object container to report.
+            (unless *statically-linked*
+              (let* ((base (%library-base-containing-address address)))
+                (if base
+                  (shared-library-at base)))))"""
+          if source.count(old_address) != 1:
+              raise SystemExit("Expected one exact Linux shlib-containing-address definition")
+          source = source.replace(old_address, new_address, 1)
           path.write_text(source)
 
           # Generate a static dlsym table from CCL's EEP registry immediately
