@@ -86,22 +86,6 @@ jobs:
           source = source.replace(old_address, new_address, 1)
           path.write_text(source)
 
-          # Generate a static dlsym table from CCL's EEP registry immediately
-          # after Lisp recompilation/xloading and before the kernel link.
-          compile_path = Path("lib/compile-ccl.lisp")
-          compile_source = compile_path.read_text()
-          indent = " " * 15
-          old_compile = "(when kernel\n" + indent + "(when (or clean force)"
-          new_compile = (
-              "(when kernel\n" + indent +
-              "(generate-external-functions\n" + " " * 16 +
-              '"lisp-kernel/linuxarm64/external-functions.h")\n' +
-              indent + "(when (or clean force)"
-          )
-          if compile_source.count(old_compile) != 1:
-              raise SystemExit("Expected one exact rebuild-ccl kernel block")
-          compile_path.write_text(compile_source.replace(old_compile, new_compile, 1))
-
           # The ARM64 static kernel supplies dlsym/dlopen from staticlib.c.
           makefile = Path("lisp-kernel/linuxarm64/Makefile")
           make_source = makefile.read_text()
@@ -239,9 +223,17 @@ jobs:
         run: |
           set -euxo pipefail
           cd ccl
-          # :FULL forces :RELOAD even if :RELOAD NIL is supplied. Spell out
-          # the equivalent operations so that GDB can inspect the new kernel.
-          ./arm64cl --batch --quiet -n -e '(rebuild-ccl :clean t :kernel t :reload nil :verbose t)' </dev/null
+          # Compile and xload Lisp in one bootstrap process, then export its
+          # EEP registry before building the static kernel.
+          ./arm64cl --batch --quiet -n \
+            -e '(progn
+                  (rebuild-ccl :clean t :kernel nil :reload nil :verbose t)
+                  (generate-external-functions "lisp-kernel/linuxarm64/external-functions.h"))' \
+            </dev/null
+          test -s lisp-kernel/linuxarm64/external-functions.h
+          grep -q 'external_function external_functions' lisp-kernel/linuxarm64/external-functions.h
+          make -C lisp-kernel/linuxarm64 clean
+          make -C lisp-kernel/linuxarm64 -j "$(nproc)"
           test -s arm64-boot
           file arm64cl
           readelf -h arm64cl | grep -Eq 'Type:.*EXEC'
@@ -276,11 +268,17 @@ jobs:
         run: |
           set -euxo pipefail
           cd ccl
-          # The newly built static CCL now compiles the complete Lisp system
-          # and builds its own kernel. Reload is tested separately below so
-          # a cold-load failure cannot hide the compiler's diagnostic output.
+          # The new static CCL recompiles Lisp and regenerates the EEP table
+          # in one process. It then builds the replacement kernel itself.
           ./arm64cl --batch --quiet -n \
-            -e '(rebuild-ccl :clean t :kernel t :reload nil :verbose t)' </dev/null
+            -e '(progn
+                  (rebuild-ccl :clean t :kernel nil :reload nil :verbose t)
+                  (generate-external-functions "lisp-kernel/linuxarm64/external-functions.h"))' \
+            </dev/null
+          test -s lisp-kernel/linuxarm64/external-functions.h
+          grep -q 'external_function external_functions' lisp-kernel/linuxarm64/external-functions.h
+          make -C lisp-kernel/linuxarm64 clean
+          make -C lisp-kernel/linuxarm64 -j "$(nproc)"
           test -s arm64-boot
           file arm64cl
           readelf -h arm64cl | grep -Eq 'Type:.*EXEC'
