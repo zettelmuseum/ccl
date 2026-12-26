@@ -10,8 +10,8 @@
  * in this build by design.
  */
 typedef struct {
-  const char *name;
-  void *address;
+  char *name;
+  void *(*func)();
 } external_function;
 
 #define NULL ((void *)0)
@@ -41,7 +41,7 @@ dlsym(void *handle, const char *name)
   }
   for (p = external_functions; p->name != NULL; p++) {
     if (!string_compare(name, p->name)) {
-      return p->address;
+      return (void *)p->func;
     }
   }
   return NULL;
