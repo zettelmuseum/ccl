@@ -1,7 +1,7 @@
 diff --git a/lisp-kernel/pmcl-kernel.c b/lisp-kernel/pmcl-kernel.c
 --- a/lisp-kernel/pmcl-kernel.c
 +++ b/lisp-kernel/pmcl-kernel.c
-@@ -2694,6 +2694,10 @@
+@@ -2694,3 +2694,7 @@
  Elf_Dyn_thing *
  get_executable_dynamic_entries()
  {
