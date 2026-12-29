@@ -218,6 +218,21 @@ jobs:
               raise SystemExit("Expected one %realpath errno handler")
           linux_files.write_text(linux_source.replace(old_realpath_error, new_realpath_error, 1))
 
+          # Android ARM64 app seccomp policies include accept4 (used by
+          # Bionic's accept wrapper) but may reject the legacy accept syscall.
+          # Preserve POSIX accept semantics by calling accept4 with flags 0.
+          sockets = Path("library/sockets.lisp")
+          socket_source = sockets.read_text()
+          old_accept = """(defun c_accept (sockfd addrp addrlenp)
+            (ignoring-eintr
+             (check-socket-error (#_accept sockfd addrp addrlenp))))"""
+          new_accept = """(defun c_accept (sockfd addrp addrlenp)
+            (ignoring-eintr
+             (check-socket-error (#_accept4 sockfd addrp addrlenp 0))))"""
+          if socket_source.count(old_accept) != 1:
+              raise SystemExit("Expected one exact c_accept definition")
+          sockets.write_text(socket_source.replace(old_accept, new_accept, 1))
+
           PY
 
           git diff --check
