@@ -186,12 +186,12 @@ jobs:
           # Android's ARM64 app seccomp allowlist covers accept4, which is
           # also how Bionic implements accept().  Keep CCL's existing FFI name
           # "accept", but make the static kernel's symbol issue accept4(...,0).
-          old_socket_header = "#include <stdlib.h>\\n#include <time.h>"
-          new_socket_header = "#include <stdlib.h>\\n#include <sys/socket.h>\\n#include <time.h>"
+          old_socket_header = "#include <stdlib.h>\n#include <time.h>"
+          new_socket_header = "#include <stdlib.h>\n#include <sys/socket.h>\n#include <time.h>"
           if unix_source.count(old_socket_header) != 1:
               raise SystemExit("Expected one exact socket-header insertion point")
           unix_source = unix_source.replace(old_socket_header, new_socket_header, 1)
-          old_realpath_marker = "char *\\nlisp_realpath(const char *file_name, char *resolved_name)"
+          old_realpath_marker = "char *\nlisp_realpath(const char *file_name, char *resolved_name)"
           accept_wrapper = """int
           accept(int sockfd, struct sockaddr *addr, socklen_t *addrlen)
           {
