@@ -181,7 +181,32 @@ jobs:
           }"""
           if unix_source.count(old_realpath) != 1:
               raise SystemExit("Expected one exact lisp_realpath wrapper")
-          unix_calls.write_text(unix_source.replace(old_realpath, new_realpath, 1))
+          unix_source = unix_source.replace(old_realpath, new_realpath, 1)
+
+          # Android's ARM64 app seccomp allowlist covers accept4, which is
+          # also how Bionic implements accept().  Keep CCL's existing FFI name
+          # "accept", but make the static kernel's symbol issue accept4(...,0).
+          old_socket_header = "#include <stdlib.h>\\n#include <time.h>"
+          new_socket_header = "#include <stdlib.h>\\n#include <sys/socket.h>\\n#include <time.h>"
+          if unix_source.count(old_socket_header) != 1:
+              raise SystemExit("Expected one exact socket-header insertion point")
+          unix_source = unix_source.replace(old_socket_header, new_socket_header, 1)
+          old_realpath_marker = "char *\\nlisp_realpath(const char *file_name, char *resolved_name)"
+          accept_wrapper = """int
+          accept(int sockfd, struct sockaddr *addr, socklen_t *addrlen)
+          {
+          #ifdef SYS_accept4
+            return (int)syscall(SYS_accept4, sockfd, addr, addrlen, 0);
+          #else
+            return (int)syscall(SYS_accept, sockfd, addr, addrlen);
+          #endif
+          }
+
+          """
+          if unix_source.count(old_realpath_marker) != 1:
+              raise SystemExit("Expected one lisp_realpath insertion point")
+          unix_source = unix_source.replace(old_realpath_marker, accept_wrapper + old_realpath_marker, 1)
+          unix_calls.write_text(unix_source)
 
           # Android apps cannot write to /data/local/tmp.  Use the caller's
           # writable TMPDIR (Termux sets this to its private usr/tmp directory)
@@ -217,21 +242,6 @@ jobs:
           if linux_source.count(old_realpath_error) != 1:
               raise SystemExit("Expected one %realpath errno handler")
           linux_files.write_text(linux_source.replace(old_realpath_error, new_realpath_error, 1))
-
-          # Android ARM64 app seccomp policies include accept4 (used by
-          # Bionic's accept wrapper) but may reject the legacy accept syscall.
-          # Preserve POSIX accept semantics by calling accept4 with flags 0.
-          sockets = Path("library/sockets.lisp")
-          socket_source = sockets.read_text()
-          old_accept = """(defun c_accept (sockfd addrp addrlenp)
-            (ignoring-eintr
-             (check-socket-error (#_accept sockfd addrp addrlenp))))"""
-          new_accept = """(defun c_accept (sockfd addrp addrlenp)
-            (ignoring-eintr
-             (check-socket-error (#_accept4 sockfd addrp addrlenp 0))))"""
-          if socket_source.count(old_accept) != 1:
-              raise SystemExit("Expected one exact c_accept definition")
-          sockets.write_text(socket_source.replace(old_accept, new_accept, 1))
 
           PY
 
